@@ -274,13 +274,23 @@ let
     testScript =
       { nodes, ... }:
       ''
+        import json
+
         machine.wait_for_unit("cage-tty1.service")
         machine.wait_until_succeeds("loginctl list-sessions --no-legend | grep -w installer")
-        session = machine.succeed(
-            "loginctl list-sessions --no-legend | awk '$3 == \"installer\" { print $1 }'"
-        ).strip()
+
+        # The user manager of installer has a session of its own (class
+        # "manager"); the kiosk is the session on tty1.
+        sessions = [
+            s
+            for s in json.loads(machine.succeed("loginctl list-sessions --json=short"))
+            if s["user"] == "installer" and s.get("tty") == "tty1"
+        ]
+        assert len(sessions) == 1, f"expected one kiosk session, found {sessions}"
+        session = sessions[0]["session"]
         for key, value in [("Active", "yes"), ("Remote", "no"), ("Seat", "seat0")]:
-            machine.succeed(f"test \"$(loginctl show-session {session} -p {key} --value)\" = {value}")
+            found = machine.succeed(f"loginctl show-session {session} -p {key} --value").strip()
+            assert found == value, f"{key}={found}, expected {value}"
         machine.succeed(
             "test \"$(runuser -u installer -- sudo -n ${nodes.machine.sketch.installer.helper})\" = 0"
         )
