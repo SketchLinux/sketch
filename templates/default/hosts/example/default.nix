@@ -1,5 +1,9 @@
 # One machine. Everything here is ordinary NixOS; `sketch.*` holds the
 # choices that Sketch leaves to you, and `sketch.lib` has helpers for them.
+# The Sketch Control Panel writes its settings into ./panel.nix next to this
+# file; mkHosts imports it when it exists. With sketch.lib.mkSystem, add
+#   ++ lib.optional (builtins.pathExists ./panel.nix) ./panel.nix
+# to the imports below.
 { pkgs, sketch, ... }:
 {
   imports = [ ./hardware.nix ];
@@ -39,6 +43,15 @@
   # sketch.timeZone = "Europe/Berlin";    # default: follow the location
   # sketch.honeypot.enable = false;       # default: Cowrie on port 22
   # sketch.storage.usbUnlock.enable = true;
+
+  # Keyboard of the console, the login screen and niri (default: us).
+  # sketch.keyboard = { layout = "de"; variant = ""; };
+
+  # Snapshots of /home and /persist to keep after the last hour.
+  # sketch.snapshots.keep = { hourly = 24; daily = 14; weekly = 8; };
+
+  # Block all traffic outside WireGuard; the local network stays reachable.
+  # sketch.vpn.killSwitch = true;
 
   # Pull this repository and switch to it automatically:
   # services.comin = {

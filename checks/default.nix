@@ -1,5 +1,6 @@
-# Checks: example machines for the layouts and roles evaluate to a system,
-# wrong storage settings fail with the Sketch assertion, and (x86_64) a VM
+# Checks: example machines for the layouts, roles and options evaluate to a
+# system, mkHosts imports the panel.nix of a host, wrong settings fail with
+# the Sketch assertion, the installer image evaluates, and (x86_64) a VM
 # installs a two-disk mirror with disko, boots it, and checks the rollback of
 # the root.
 {
@@ -78,26 +79,33 @@ let
       };
   };
 
-  # The derivation of the system, without building it.
+  # The derivation of a package, without building it.
   evaluates =
-    name: storage:
-    let
-      toplevel = (host storage { }).config.system.build.toplevel;
-    in
+    name: package:
     pkgs.runCommand "sketch-eval-${name}" { } ''
-      echo ${builtins.unsafeDiscardStringContext toplevel.drvPath} > $out
+      echo ${builtins.unsafeDiscardStringContext package.drvPath} > $out
     '';
 
-  # A failed assertion of sketch.storage stops the evaluation.
+  toplevel = storage: extra: (host storage extra).config.system.build.toplevel;
+
+  # A failed assertion stops the evaluation.
   rejects =
-    name: storage:
+    name: storage: extra:
     let
-      result = builtins.tryEval (
-        builtins.deepSeq (host storage { }).config.system.build.toplevel.drvPath true
-      );
+      result = builtins.tryEval (builtins.deepSeq (toplevel storage extra).drvPath true);
     in
-    assert lib.assertMsg (!result.success) "storage layout ${name} was accepted";
+    assert lib.assertMsg (!result.success) "${name} was accepted";
     pkgs.runCommand "sketch-reject-${name}" { } "touch $out";
+
+  # A single-disk machine with the options of `extra`; `test` gets its
+  # configuration and must hold.
+  option =
+    name: extra: test:
+    let
+      inherit (host layouts.single extra) config;
+    in
+    assert lib.assertMsg (test config) "the option check ${name} failed";
+    evaluates name config.system.build.toplevel;
 
   # Install a RAID 10 (two mirrors) on four virtual disks, boot, and reboot
   # once. The pool key stays in a file that the test puts into the initrd, so
@@ -138,9 +146,60 @@ let
   };
 in
 lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
-// lib.mapAttrs' (name: storage: lib.nameValuePair "eval-${name}" (evaluates name storage)) layouts
+// lib.mapAttrs' (
+  name: storage: lib.nameValuePair "eval-${name}" (evaluates name (toplevel storage { }))
+) layouts
 // {
-  reject-mirror-one-disk = rejects "mirror-one-disk" (zfs: zfs.mirror [ (disk 0) ]);
+  eval-keyboard =
+    option "keyboard"
+      {
+        sketch.keyboard = {
+          layout = "de";
+          variant = "nodeadkeys";
+        };
+      }
+      (
+        config:
+        config.console.useXkbConfig
+        && config.home-manager.users.alice.programs.niri.settings.input.keyboard.xkb.layout == "de"
+      );
+  eval-snapshots =
+    option "snapshots"
+      {
+        sketch.snapshots.keep = {
+          hourly = 48;
+          daily = 0;
+          weekly = 52;
+        };
+      }
+      (
+        config:
+        (lib.elemAt (lib.head config.services.zrepl.settings.jobs).pruning.keep 1).grid
+        == "1x1h(keep=all) | 48x1h | 52x7d"
+      );
+  eval-kill-switch = option "kill-switch" { sketch.vpn.killSwitch = true; } (
+    config: config.networking.nftables.tables ? sketch-vpn-kill-switch
+  );
+  # mkHosts imports panel.nix when the host directory has one.
+  eval-hosts =
+    let
+      hosts = self.lib.mkHosts ./hosts { modules = [ { nixpkgs.hostPlatform = system; } ]; };
+      killSwitch = name: hosts.${name}.config.networking.nftables.tables ? sketch-vpn-kill-switch;
+    in
+    assert lib.assertMsg (killSwitch "panel") "mkHosts did not import hosts/panel/panel.nix";
+    assert lib.assertMsg (!killSwitch "plain") "the host without panel.nix has the kill switch";
+    evaluates "hosts" (
+      pkgs.linkFarm "sketch-hosts" {
+        panel = hosts.panel.config.system.build.toplevel;
+        plain = hosts.plain.config.system.build.toplevel;
+      }
+    );
+  eval-installer-image = evaluates "installer-image" self.packages.${system}.installer-image;
+
+  reject-negative-snapshots = rejects "negative-snapshots" layouts.single {
+    sketch.snapshots.keep.daily = -1;
+  };
+  reject-mirror-one-disk = rejects "mirror-one-disk" (zfs: zfs.mirror [ (disk 0) ]) { };
   reject-raidz2-three-disks = rejects "raidz2-three-disks" (
     zfs:
     zfs.raidz 2 (
@@ -150,13 +209,13 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
         2
       ]
     )
-  );
+  ) { };
   reject-same-disk = rejects "same-disk" (
     zfs:
     zfs.stripe [
       (disk 0)
       (disk 0)
     ]
-  );
-  reject-no-disk = rejects "no-disk" (zfs: [ ]);
+  ) { };
+  reject-no-disk = rejects "no-disk" (zfs: [ ]) { };
 }

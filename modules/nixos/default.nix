@@ -21,6 +21,7 @@
     (import ./nix.nix { inherit inputs; })
     ./hardening.nix
     ./network.nix
+    ./vpn.nix
     ./ssh.nix
     ./honeypot.nix
     (import ./desktop.nix { inherit inputs; })

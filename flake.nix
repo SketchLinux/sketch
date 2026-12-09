@@ -44,6 +44,13 @@
       url = "github:SketchLinux/sketch-control-panel";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+
+    # The installer program of the live image. Its package.nix is built with
+    # the nixpkgs of Sketch; without it the image shows a message instead.
+    sketch-installer = {
+      url = "github:SketchLinux/sketch-installer/main";
+      flake = false;
+    };
   };
 
   outputs =
@@ -65,6 +72,25 @@
       # The kernel set alone (sketch.kernel), for images such as an installer
       # that must boot the same kernel as the installed system.
       nixosModules.kernel = import ./modules/nixos/kernel.nix { inherit inputs; };
+
+      # The live installer image (modules/installer).
+      nixosModules.installer = import ./modules/installer { inherit inputs; };
+
+      nixosConfigurations = nixpkgs.lib.genAttrs' systems (
+        system:
+        nixpkgs.lib.nameValuePair "installer-${system}" (
+          nixpkgs.lib.nixosSystem {
+            modules = [
+              self.nixosModules.installer
+              { nixpkgs.hostPlatform = system; }
+            ];
+          }
+        )
+      );
+
+      packages = forAllSystems (system: {
+        installer-image = self.nixosConfigurations."installer-${system}".config.system.build.isoImage;
+      });
 
       templates.default = {
         path = ./templates/default;

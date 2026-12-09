@@ -19,8 +19,9 @@
 #       safe/home     /home
 #       safe/persist  /persist  state that must survive the rollback; add
 #                               paths with environment.persistence."/persist"
-#   * zrepl takes snapshots of safe/home and safe/persist every 15 minutes;
-#     scrub and trim run weekly.
+#   * zrepl takes snapshots of safe/home and safe/persist every 15 minutes.
+#     It keeps all of the last hour, then the number of hourly, daily and
+#     weekly snapshots in sketch.snapshots.keep. Scrub and trim run weekly.
 #
 # A host can add datasets of its own under disko.devices.zpool.rpool.datasets.
 {
@@ -37,6 +38,7 @@ let
     imap0
     ;
   cfg = config.sketch.storage;
+  keep = config.sketch.snapshots.keep;
 
   pool = "rpool";
 
@@ -115,9 +117,34 @@ let
 
   names = map (d: d.name) allDisks;
   devices = map (d: d.device) allDisks;
+  # The zrepl grid: all snapshots of the last hour, then one per hour, day and
+  # week for as many as `keep` gives. A count of 0 leaves that interval out.
+  grid = lib.concatStringsSep " | " (
+    [ "1x1h(keep=all)" ]
+    ++ lib.optional (keep.hourly > 0) "${toString keep.hourly}x1h"
+    ++ lib.optional (keep.daily > 0) "${toString keep.daily}x1d"
+    ++ lib.optional (keep.weekly > 0) "${toString keep.weekly}x7d"
+  );
+
   duplicates = list: lib.unique (lib.filter (x: lib.count (y: y == x) list > 1) list);
 in
 {
+  options.sketch.snapshots.keep =
+    lib.mapAttrs
+      (
+        name: default:
+        mkOption {
+          type = types.int;
+          inherit default;
+          description = "How many ${name} snapshots of /home and /persist to keep, after the last hour.";
+        }
+      )
+      {
+        hourly = 24;
+        daily = 14;
+        weekly = 8;
+      };
+
   options.sketch.storage = {
     vdevs = mkOption {
       type = types.listOf vdevType;
@@ -157,6 +184,10 @@ in
         if v.mode == "" then "stripe" else v.mode
       } vdev needs at least ${toString (minimum v.mode)} disks, not ${toString (lib.length v.disks)}.";
     }) vdevs
+    ++ lib.mapAttrsToList (name: count: {
+      assertion = count >= 0;
+      message = "sketch.snapshots.keep.${name} must be 0 or more, not ${toString count}.";
+    }) keep
     ++ map (d: {
       # The FAT volume label (ESP-<NAME>) has at most 11 characters.
       assertion = builtins.match "[a-z0-9][a-z0-9_-]{0,6}" d.name != null;
@@ -362,7 +393,7 @@ in
             }
             {
               type = "grid";
-              grid = "1x1h(keep=all) | 24x1h | 14x1d | 8x7d";
+              inherit grid;
               regex = "^zrepl_";
             }
           ];

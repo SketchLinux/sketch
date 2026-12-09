@@ -41,10 +41,14 @@ you want to add in plain Nix.
 | `sketch.u2f.enable` | `false` | security keys for login and sudo |
 | `sketch.storage.usbUnlock.enable` | `false` | pool passphrase from a USB stick |
 | `sketch.storage.espSize` | `"1G"` | |
+| `sketch.keyboard.layout` | `"us"` | XKB layout: console, login screen, niri |
+| `sketch.keyboard.variant` | `""` | XKB variant of the layout |
+| `sketch.snapshots.keep` | `{ hourly = 24; daily = 14; weekly = 8; }` | snapshots to keep after the last hour; `0` keeps none of that kind |
+| `sketch.vpn.killSwitch` | `false` | block traffic outside WireGuard, see below |
 
 Everything else is ordinary NixOS and home-manager. Lists and attribute
-sets merge with Sketch; the locale, the keymap and the boot loader settings
-are defaults you can set. The fixed parts need `lib.mkForce`.
+sets merge with Sketch; the locale and the boot loader settings are defaults
+you can set. The fixed parts need `lib.mkForce`.
 
 ## Kernels
 
@@ -108,6 +112,13 @@ outputs = inputs@{ sketch, ... }: {
 
 `sketch.lib.mkSystem { modules = [ ... ]; }` builds a single system instead.
 
+The Sketch Control Panel writes the settings that you change in it into
+`hosts/<name>/panel.nix`. `mkHosts` imports that file when it exists. With
+`mkSystem`, import it yourself when it exists:
+`imports = [ ./hardware.nix ] ++ lib.optional (builtins.pathExists ./panel.nix) ./panel.nix;`.
+A flake sees only the files that git knows; the control panel adds a new
+`panel.nix` with `git add --intent-to-add`.
+
 Keep the flake in `/persist/etc/nixos` (at installation:
 `/mnt/persist/etc/nixos`). It is bind-mounted at `/etc/nixos`; anything
 written to `/mnt/etc/nixos` directly is on the root that is rolled back at
@@ -150,6 +161,27 @@ it from `/tmp/zfs.key`; after that the machine asks for it at boot. Datasets:
 
 Add datasets of your own under `disko.devices.zpool.rpool.datasets`.
 
+zrepl keeps every snapshot of the last hour, then one per hour, day and week,
+as many as `sketch.snapshots.keep` gives. Snapshots that you make yourself,
+with a name that does not start with `zrepl_`, are never deleted.
+
+## VPN
+
+WireGuard is the VPN of Sketch: import a configuration with NetworkManager,
+`nmcli connection import type wireguard file wg0.conf`. With `sketch.vpn.killSwitch = true;` the firewall drops every
+packet that leaves the machine outside the tunnel. These are not blocked, so
+that the machine stays reachable and you can always repair the network:
+
+- packets through a WireGuard interface, and to the endpoints of its peers
+- loopback and the local networks: `10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `169.254.0.0/16`, `fc00::/7`, `fe80::/10`, link-local
+  multicast
+- DHCP and IPv6 neighbor discovery
+- replies to connections that other machines opened, for example SSH
+
+The same rules apply to containers and VMs. To connect to an endpoint given
+by a host name, the DNS server must be on the local network.
+
 ## Users
 
 `admin` users get sudo, NetworkManager, the system controls of the control
@@ -180,10 +212,24 @@ services.comin = {
 };
 ```
 
+## Installer image
+
+```sh
+nix build github:SketchLinux/sketch/dev#installer-image
+```
+
+builds a live ISO image for the system you build on (`x86_64-linux` or
+`aarch64-linux`). It starts the Sketch installer full screen. Push
+Ctrl+Alt+F2 for a text console; the power button turns the machine off. The
+image contains a complete Sketch system, the Sketch flake and its inputs, so
+an installation needs no network. `nixosModules.installer` is the module of
+the image.
+
 ## Checks
 
-`nix flake check` evaluates example machines for every layout, makes sure
-wrong layouts fail, and on x86_64 installs a RAID 10 of four disks in a VM
+`nix flake check` evaluates example machines for every layout and for the
+options above, makes sure wrong layouts and negative snapshot counts fail,
+evaluates the installer image, and on x86_64 installs a RAID 10 of four disks in a VM
 with disko, boots it, and checks the pool, the ESP copies, sshd, and that the
 root is rolled back while `/persist` is kept.
 
