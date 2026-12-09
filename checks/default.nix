@@ -2,7 +2,7 @@
 # system, mkHosts imports the panel.nix of a host, wrong settings fail with
 # the Sketch assertion, the installer image evaluates, and (x86_64) a VM
 # installs a two-disk mirror with disko, boots it, and checks the rollback of
-# the root.
+# the root, and a VM without 3D graphics gets the text login.
 {
   self,
   system,
@@ -304,6 +304,41 @@ let
       '';
   };
 
+  # The desktop in a VM with plain virtio-vga, which has no 3D: the login
+  # screen cannot run, so the text login takes tty1, and a login there gives
+  # a shell.
+  noGpu = pkgs.testers.runNixOSTest {
+    name = "sketch-desktop-no-gpu";
+    enableOCR = true;
+    # The desktop module adds overlays.
+    node.pkgsReadOnly = false;
+    nodes.machine = {
+      imports = [
+        self.inputs.niri.nixosModules.niri
+        (import ../modules/nixos/desktop.nix { inherit (self) inputs; })
+      ];
+      users.users.alice = {
+        isNormalUser = true;
+        password = "alice";
+      };
+      virtualisation.memorySize = 2048;
+      virtualisation.qemu.options = [
+        "-vga none"
+        "-device virtio-vga"
+      ];
+    };
+    testScript = ''
+      machine.wait_until_succeeds("systemctl is-active sketch-text-login.service")
+      machine.succeed("systemctl is-failed sketch-graphics-check.service")
+      machine.fail("systemctl is-active greetd.service")
+      machine.wait_for_text("No 3D graphics")
+      machine.send_chars("alice\n")
+      machine.wait_for_text("Password")
+      machine.send_chars("alice\n")
+      machine.wait_until_succeeds("pgrep -u alice -x bash")
+    '';
+  };
+
   # Install a RAID 10 (two mirrors) on four virtual disks, boot, and reboot
   # once. The pool key stays in a file that the test puts into the initrd, so
   # that no prompt waits.
@@ -346,6 +381,7 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
   vm-raid10 = vm;
   vm-installer-kiosk = kiosk;
   vm-install = import ./install.nix { inherit self pkgs; };
+  vm-desktop-no-gpu = noGpu;
 }
 // lib.mapAttrs (_: c: c.check) (lib.filterAttrs (_: c: c.system == system) hardwareChecks)
 // lib.mapAttrs' (
