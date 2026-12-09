@@ -22,6 +22,10 @@ you want to add in plain Nix.
   vicinae launcher, WezTerm, fcitx5, PipeWire, and the
   [Sketch Control Panel](https://github.com/SketchLinux/sketch-control-panel).
 - Shell: fish with atuin and starship, direnv with nix-direnv.
+- On by default, and you can turn them off: the
+  [Sketch boot screen](https://github.com/SketchLinux/sketch-plymouth)
+  (`sketch.plymouth.enable`), firmware updates with fwupd, and
+  power-profiles-daemon and UPower on every machine.
 - Security: nftables (inbound denied), AppArmor, systemd-oomd with zram,
   ananicy-cpp, key-only SSH with post-quantum key exchange, and a Cowrie
   honeypot on port 22.
@@ -34,7 +38,7 @@ you want to add in plain Nix.
 | `sketch.kernel` | see below | one of the kernels Sketch builds |
 | `sketch.users` | — | accounts with a role, `admin` or `guest` |
 | `sketch.packages` | `[ ]` | packages for every account |
-| `sketch.mobile.enable` | `false` | battery, lid, power profiles |
+| `sketch.mobile.enable` | `false` | lid and backlight of a machine with a battery |
 | `sketch.timeZone` | `null` | `null` follows the location |
 | `sketch.honeypot.enable` | `true` | Cowrie on port 22 |
 | `sketch.ssh.port` | `5678` | the real SSH server |

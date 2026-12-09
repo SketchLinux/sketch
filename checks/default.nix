@@ -141,6 +141,7 @@ let
       && lib.elem [ "nvidia-open" ] (map (e: e.nonfreeAvailable) config.sketch.drivers.selected.graphics)
       && platforms config == [ ]
       && !lib.elem "nvidia" config.services.xserver.videoDrivers
+      && !config.services.hardware.bolt.enable
     );
     eval-hardware-desktop-nonfree = hardware "desktop-nvidia-amd" { sketch.drivers.nonfree = true; } (
       config:
@@ -159,6 +160,7 @@ let
       ]
       && chosen config "accelerators" == [ "intel-npu" ]
       && config.hardware.cpu.intel.npu.enable
+      && config.hardware.cpu.intel.updateMicrocode
       && config.hardware.nvidia.prime.offload.enable
       && config.hardware.nvidia.prime.intelBusId == "PCI:0@0:2:0"
       && config.hardware.nvidia.prime.nvidiaBusId == "PCI:1@0:0:0"
@@ -181,7 +183,14 @@ let
       && chosen config "accelerators" == [ "amd-xdna" ]
       && lib.elem "amdgpu.dcdebugmask=0x600" config.boot.kernelParams
       && config.services.asusd.enable
+      && config.hardware.cpu.amd.updateMicrocode
       && config.hardware.sensor.iio.enable
+    );
+    eval-hardware-usb4 = hardware "laptop-usb4" { } (
+      config:
+      platforms config == [ "usb4" ]
+      && config.services.hardware.bolt.enable
+      && chosen config "graphics" == [ "intel-media-driver" ]
     );
     # A rule sets only defaults: the NVIDIA package of the host stays.
     eval-hardware-host-nvidia-package =
@@ -334,6 +343,28 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
     );
   # The installer runs as an ordinary user, who may run only the helper as
   # root.
+  # Defaults of every machine, which a host can turn off.
+  eval-defaults = option "defaults" { } (
+    config:
+    config.services.fwupd.enable
+    && config.services.power-profiles-daemon.enable
+    && config.services.upower.enable
+    && config.boot.plymouth.enable
+    && config.boot.plymouth.theme == "sketch"
+  );
+  eval-defaults-off =
+    option "defaults-off"
+      {
+        services.fwupd.enable = false;
+        services.power-profiles-daemon.enable = false;
+        sketch.plymouth.enable = false;
+      }
+      (
+        config:
+        !config.services.fwupd.enable
+        && !config.services.power-profiles-daemon.enable
+        && !config.boot.plymouth.enable
+      );
   eval-installer-image =
     let
       inherit (self.nixosConfigurations."installer-${system}") config;
