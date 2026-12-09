@@ -19,6 +19,7 @@
     ./shell.nix
     ./direnv.nix
     ./vicinae.nix
+    ./icons.nix
   ];
 
   programs.home-manager.enable = true;
