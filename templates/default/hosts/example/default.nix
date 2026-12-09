@@ -40,6 +40,15 @@
   # sketch.honeypot.enable = false;       # default: Cowrie on port 22
   # sketch.storage.usbUnlock.enable = true;
 
+  # Keyboard of the console, the login screen and niri (default: us).
+  # sketch.keyboard = { layout = "de"; variant = ""; };
+
+  # Snapshots of /home and /persist to keep after the last hour.
+  # sketch.snapshots.keep = { hourly = 24; daily = 14; weekly = 8; };
+
+  # Block all traffic outside WireGuard; the local network stays reachable.
+  # sketch.vpn.killSwitch = true;
+
   # Pull this repository and switch to it automatically:
   # services.comin = {
   #   enable = true;
