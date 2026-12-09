@@ -35,7 +35,9 @@ let
     # nixosConfigurations from a directory: each subdirectory with a
     # default.nix is one host, named after the directory; the default.nix is
     # the host module. The panel.nix next to it, which the Sketch Control
-    # Panel writes, is imported too when it exists.
+    # Panel writes, is imported too when it exists. A facter.json next to it
+    # is the hardware report of the host (hardware.facter.reportPath), and
+    # the nixos-hardware modules of its platform rules are imported.
     # The other arguments are those of mkSystem and apply to every host.
     mkHosts =
       dir: args:
@@ -44,6 +46,7 @@ let
           name: _:
           let
             panel = dir + "/${name}/panel.nix";
+            facter = dir + "/${name}/facter.json";
           in
           self.mkSystem (
             args
@@ -54,6 +57,9 @@ let
                 { networking.hostName = lib.mkDefault name; }
               ]
               ++ lib.optional (builtins.pathExists panel) panel
+              ++ lib.optionals (builtins.pathExists facter) (
+                [ { hardware.facter.reportPath = lib.mkDefault facter; } ] ++ self.hardware.platformModules facter
+              )
               ++ (args.modules or [ ]);
             }
           )
@@ -111,6 +117,9 @@ let
         };
       };
     };
+
+    # The hardware rules of hardware/*.toml (lib/hardware.nix).
+    hardware = import ./hardware.nix { inherit inputs; };
 
     # Values for one entry of `sketch.users`.
     admin = args: args // { role = "admin"; };
