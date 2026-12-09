@@ -73,6 +73,18 @@ Platform rules are free; every rule that matches applies.
 | `nvidia_package` | device rules | a name in `nvidiaPackages` of the kernel, for `hardware.nvidia.package` |
 | `integrated` | device rules | the GPU is part of the CPU; with an NVIDIA rule, Sketch sets up PRIME offload |
 
+## Rules give defaults
+
+A rule never replaces a choice of the host or of a hardware module. Every
+single value that a rule sets (`settings`, `nvidia_package`) has priority
+1100, weaker than `lib.mkDefault`: a value that the host sets, or that a
+module sets with `lib.mkDefault` (for example a nixos-hardware module or the
+DGX Spark module), wins. So the detection never changes a driver version
+that the host or such a module chose, for example to an older one. Lists
+(`boot.kernelModules`, `services.xserver.videoDrivers`, `packages`,
+`graphics_packages`) are added to the lists of the host. The rule for GB10
+gives no `nvidia_package`: the module of the platform chooses the driver.
+
 ## nixos-hardware modules
 
 NixOS reads `imports` before it reads the report, so `sketch.lib.mkHosts`

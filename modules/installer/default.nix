@@ -1,9 +1,12 @@
 # The live installer image. It boots the Sketch kernel with ZFS and starts the
 # installer (sketch.installer.package) full screen in cage on tty1, as the
-# only program. The installer runs as the user `nixos`, who may use sudo
-# without a password.
+# only program. The installer runs as the user `installer`, an ordinary user
+# without sudo. That user may run one program as root: the installer helper
+# (sketch.installer.helper), with `sudo -n <helper> ...`. The helper does
+# the work that needs root (the hardware report, the disks, the install).
 #
-#   * tty2 to tty6 (Ctrl+Alt+F2 ...) have a text console, logged in as nixos.
+#   * tty2 to tty6 (Ctrl+Alt+F2 ...) have a text console, logged in as
+#     nixos, the user of the NixOS installer, who may use sudo.
 #   * The power button and `systemctl poweroff` on the console turn the
 #     machine off; Ctrl+Alt+Delete restarts it.
 #   * An installation needs no network: the image carries a complete Sketch
@@ -80,6 +83,16 @@ in
       description = "The installer program. Its executable is `bin/sketch-installer`.";
     };
 
+    helper = lib.mkOption {
+      type = lib.types.path;
+      default = "${cfg.package}/bin/sketch-installer-helper";
+      defaultText = lib.literalExpression ''"''${config.sketch.installer.package}/bin/sketch-installer-helper"'';
+      description = ''
+        The program that the installer runs as root, with sudo. It is the only
+        program that the user of the installer may run as root.
+      '';
+    };
+
     system = lib.mkOption {
       type = lib.types.unspecified;
       default = reference;
@@ -94,9 +107,27 @@ in
   config = {
     boot.supportedFilesystems.zfs = true;
 
+    users.users.installer = {
+      isNormalUser = true;
+      description = "Sketch installer";
+    };
+
+    # Only the helper, with any arguments: the helper checks them.
+    security.sudo.extraRules = [
+      {
+        users = [ "installer" ];
+        commands = [
+          {
+            command = toString cfg.helper;
+            options = [ "NOPASSWD" ];
+          }
+        ];
+      }
+    ];
+
     services.cage = {
       enable = true;
-      user = "nixos";
+      user = "installer";
       program = lib.getExe' cfg.package "sketch-installer";
     };
     # Start the installer again when it stops.

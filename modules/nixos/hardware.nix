@@ -5,6 +5,12 @@
 #
 # When an NVIDIA rule and a rule for an integrated GPU both apply, the NVIDIA
 # GPU is set up for PRIME offload (`nvidia-offload <program>`).
+#
+# A rule never replaces a choice of the host or of another module: each
+# single value it sets has priority 1100, weaker than lib.mkDefault (1000), so
+# the host and the defaults of other modules (for example a nixos-hardware
+# module) win. Its lists (kernel modules, packages, video drivers) are added
+# to the lists of the host.
 { inputs }:
 {
   config,
@@ -24,25 +30,45 @@ let
 
   packagesOf = map (name: lib.getAttrFromPath (lib.splitString "." name) pkgs);
 
+  ruleDefault = lib.mkOverride 1100;
+
+  # Every value that is not a list at the priority of a rule. A list stays a
+  # normal definition: lists merge, so it adds to the lists of the host, while
+  # a list of lower priority would be dropped as soon as any module defines
+  # the option.
+  defaults = lib.mapAttrs (
+    _: value:
+    if builtins.isAttrs value then
+      defaults value
+    else if builtins.isList value then
+      value
+    else
+      ruleDefault value
+  );
+
   # The configuration of a rule, for every rule in the tables, so that the
   # set of options defined here does not depend on the report.
   ruleConfig =
     rule:
     lib.mkIf (lib.elem rule.key applied) (
       lib.mkMerge (
-        [ rule.settings ]
+        [ (defaults rule.settings) ]
         ++ lib.optional (rule.packages != [ ]) { environment.systemPackages = packagesOf rule.packages; }
         ++ lib.optional (rule.graphics_packages != [ ]) {
           hardware.graphics.extraPackages = packagesOf rule.graphics_packages;
         }
         ++ lib.optional (rule.nvidia_package != null) {
-          hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.${rule.nvidia_package};
+          hardware.nvidia.package =
+            ruleDefault
+              config.boot.kernelPackages.nvidiaPackages.${rule.nvidia_package};
         }
       )
     );
 
   withBusId = lib.filter (e: e.rule != null && e.device ? sysfs_bus_id) selection.graphics;
-  nvidia = lib.filter (e: e.rule.nvidia_package != null) withBusId;
+  nvidia = lib.filter (
+    e: lib.elem "nvidia" (e.rule.settings.services.xserver.videoDrivers or [ ])
+  ) withBusId;
   integrated = lib.filter (e: e.rule.integrated) withBusId;
   vendorOf =
     e:
@@ -96,12 +122,19 @@ in
     ++ [
       (lib.mkIf prime {
         hardware.nvidia.prime = {
-          offload.enable = true;
-          offload.enableOffloadCmd = true;
-          nvidiaBusId = hardware.busId (lib.head nvidia).device.sysfs_bus_id;
-          intelBusId = lib.mkIf (intel != null) (hardware.busId intel.device.sysfs_bus_id);
-          amdgpuBusId = lib.mkIf (intel == null) (hardware.busId amd.device.sysfs_bus_id);
+          # The NVIDIA module of nixpkgs sets offload.enable with
+          # lib.mkDefault; this is stronger than that, and weaker than a
+          # setting of the host.
+          offload.enable = lib.mkOverride 900 true;
+          offload.enableOffloadCmd = ruleDefault true;
+          nvidiaBusId = ruleDefault (hardware.busId (lib.head nvidia).device.sysfs_bus_id);
         };
+      })
+      (lib.mkIf (prime && intel != null) {
+        hardware.nvidia.prime.intelBusId = ruleDefault (hardware.busId intel.device.sysfs_bus_id);
+      })
+      (lib.mkIf (prime && intel == null) {
+        hardware.nvidia.prime.amdgpuBusId = ruleDefault (hardware.busId amd.device.sysfs_bus_id);
       })
     ]
   );

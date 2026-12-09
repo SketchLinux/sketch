@@ -183,7 +183,9 @@ model. Rules for proprietary software, such as the NVIDIA driver, apply only
 with `sketch.drivers.nonfree = true;`, unless the hardware has no free driver
 (GB10). With an integrated GPU and an NVIDIA GPU, the NVIDIA GPU is set up
 for PRIME offload: start a program on it with `nvidia-offload <program>`.
-`config.sketch.drivers.selected` shows the rules that apply.
+`config.sketch.drivers.selected` shows the rules that apply. A rule only
+gives defaults: what the host sets, for example `hardware.nvidia.package`,
+stays.
 
 ## VPN
 
@@ -239,8 +241,10 @@ nix build github:SketchLinux/sketch/dev#installer-image
 ```
 
 builds a live ISO image for the system you build on (`x86_64-linux` or
-`aarch64-linux`). It starts the Sketch installer full screen. Push
-Ctrl+Alt+F2 for a text console; the power button turns the machine off. The
+`aarch64-linux`). It starts the Sketch installer full screen, as the user
+`installer`, who has no sudo; only the installer helper runs as root. Push
+Ctrl+Alt+F2 for a text console (the user `nixos`, with sudo); the power
+button turns the machine off. The
 image contains a complete Sketch system, the Sketch flake and its inputs, so
 an installation needs no network. `nixosModules.installer` is the module of
 the image.

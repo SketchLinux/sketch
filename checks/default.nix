@@ -183,6 +183,46 @@ let
       && config.services.asusd.enable
       && config.hardware.sensor.iio.enable
     );
+    # A rule sets only defaults: the NVIDIA package of the host stays.
+    eval-hardware-host-nvidia-package =
+      hardware "desktop-nvidia-amd"
+        (
+          { config, ... }:
+          {
+            sketch.drivers.nonfree = true;
+            hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.legacy_580;
+          }
+        )
+        (
+          config:
+          chosen config "graphics" == [
+            "amdgpu"
+            "nvidia-open"
+          ]
+          &&
+            config.hardware.nvidia.package.version
+            == config.boot.kernelPackages.nvidiaPackages.legacy_580.version
+          &&
+            config.hardware.nvidia.package.version
+            != config.boot.kernelPackages.nvidiaPackages.production.version
+        );
+    # The GB10 rule applies without sketch.drivers.nonfree and leaves the
+    # NVIDIA package to the platform module (here: the default of nixpkgs).
+    eval-hardware-gb10 =
+      let
+        report = ./reports/gb10.json;
+        machine = host layouts.single { hardware.facter.reportPath = report; };
+        inherit (machine) config options;
+      in
+      assert lib.assertMsg (
+        chosen config "graphics" == [ "nvidia-gb10" ]
+        && lib.elem "nvidia" config.services.xserver.videoDrivers
+        && options.hardware.nvidia.package.highestPrio == (lib.mkOptionDefault null).priority
+      ) "the option check hardware-gb10 failed";
+      {
+        inherit (builtins.fromJSON (builtins.readFile report)) system;
+        check = evaluates "hardware-gb10" config.system.build.toplevel;
+      };
     # mkHosts reads the facter.json of the host and imports the nixos-hardware
     # module of its platform rule.
     eval-hardware-framework-13 =
@@ -292,7 +332,22 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
         plain = hosts.plain.config.system.build.toplevel;
       }
     );
-  eval-installer-image = evaluates "installer-image" self.packages.${system}.installer-image;
+  # The installer runs as an ordinary user, who may run only the helper as
+  # root.
+  eval-installer-image =
+    let
+      inherit (self.nixosConfigurations."installer-${system}") config;
+      rules = lib.filter (r: lib.elem "installer" (r.users or [ ])) config.security.sudo.extraRules;
+    in
+    assert lib.assertMsg (
+      config.services.cage.user == "installer"
+      && !lib.elem "wheel" config.users.users.installer.extraGroups
+      &&
+        map (c: c.command) (lib.concatMap (r: r.commands) rules) == [
+          (toString config.sketch.installer.helper)
+        ]
+    ) "the installer user has more than the helper";
+    evaluates "installer-image" self.packages.${system}.installer-image;
 
   reject-negative-snapshots = rejects "negative-snapshots" layouts.single {
     sketch.snapshots.keep.daily = -1;
