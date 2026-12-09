@@ -107,6 +107,21 @@ let
     assert lib.assertMsg (test config) "the option check ${name} failed";
     evaluates name config.system.build.toplevel;
 
+  # A single-disk machine with the hardware report checks/reports/<name>.json.
+  hardware =
+    name: extra: test:
+    option "hardware-${name}" {
+      imports = [
+        { hardware.facter.reportPath = ./reports/${name}.json; }
+        extra
+      ];
+    } test;
+
+  # The rules chosen for the devices of a kind (graphics, accelerators), sorted.
+  chosen =
+    config: kind: lib.sort lib.lessThan (map (e: e.rule) config.sketch.drivers.selected.${kind});
+  platforms = config: lib.sort lib.lessThan config.sketch.drivers.selected.platforms;
+
   # Install a RAID 10 (two mirrors) on four virtual disks, boot, and reboot
   # once. The pool key stays in a file that the test puts into the initrd, so
   # that no prompt waits.
@@ -194,6 +209,73 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
         plain = hosts.plain.config.system.build.toplevel;
       }
     );
+  # Hardware rules from nixos-facter reports.
+  eval-hardware-desktop-free = hardware "desktop-nvidia-amd" { } (
+    config:
+    chosen config "graphics" == [
+      "amdgpu"
+      "nouveau"
+    ]
+    && lib.elem [ "nvidia-open" ] (map (e: e.nonfreeAvailable) config.sketch.drivers.selected.graphics)
+    && platforms config == [ ]
+    && !lib.elem "nvidia" config.services.xserver.videoDrivers
+  );
+  eval-hardware-desktop-nonfree = hardware "desktop-nvidia-amd" { sketch.drivers.nonfree = true; } (
+    config:
+    chosen config "graphics" == [
+      "amdgpu"
+      "nvidia-open"
+    ]
+    && config.hardware.nvidia.open
+    && !config.hardware.nvidia.prime.offload.enable
+  );
+  eval-hardware-intel-laptop = hardware "laptop-intel-npu" { sketch.drivers.nonfree = true; } (
+    config:
+    chosen config "graphics" == [
+      "intel-media-driver"
+      "nvidia-open"
+    ]
+    && chosen config "accelerators" == [ "intel-npu" ]
+    && config.hardware.cpu.intel.npu.enable
+    && config.hardware.nvidia.prime.offload.enable
+    && config.hardware.nvidia.prime.intelBusId == "PCI:0@0:2:0"
+    && config.hardware.nvidia.prime.nvidiaBusId == "PCI:1@0:0:0"
+  );
+  eval-hardware-snapdragon = hardware "snapdragon" { } (
+    config:
+    chosen config "graphics" == [ "freedreno" ]
+    && chosen config "accelerators" == [ "qcom-fastrpc" ]
+    && (lib.head config.sketch.drivers.selected.accelerators).nonfreeAvailable == [ "qcom-ai-runtime" ]
+    && lib.elem "msm" config.boot.initrd.kernelModules
+  );
+  eval-hardware-rog-flow = hardware "rog-flow-strix-halo" { } (
+    config:
+    platforms config == [
+      "asus-rog"
+      "strix-halo-panel"
+      "tablet"
+    ]
+    && chosen config "graphics" == [ "amdgpu-apu" ]
+    && chosen config "accelerators" == [ "amd-xdna" ]
+    && lib.elem "amdgpu.dcdebugmask=0x600" config.boot.kernelParams
+    && config.services.asusd.enable
+    && config.hardware.sensor.iio.enable
+  );
+  # mkHosts reads the facter.json of the host and imports the nixos-hardware
+  # module of its platform rule.
+  eval-hardware-framework-13 =
+    let
+      inherit (self.lib.mkHosts ./hardware-hosts { modules = [ { nixpkgs.hostPlatform = system; } ]; })
+        framework-13
+        ;
+      inherit (framework-13) config;
+    in
+    assert lib.assertMsg (
+      platforms config == [ "framework-13-ai-300" ]
+      && chosen config "accelerators" == [ "amd-xdna" ]
+      && framework-13.options.hardware ? framework
+    ) "the option check hardware-framework-13 failed";
+    evaluates "hardware-framework-13" config.system.build.toplevel;
   eval-installer-image = evaluates "installer-image" self.packages.${system}.installer-image;
 
   reject-negative-snapshots = rejects "negative-snapshots" layouts.single {
