@@ -190,7 +190,12 @@ let
     # (monitor, keyboard, network interface) carry hwinfo's own classes,
     # from 0x100 on, which are not PCI classes.
     eval-hardware-qemu-vm = hardware "qemu-vm" { } (
-      config: platforms config == [ ] && chosen config "graphics" == [ ]
+      config:
+      platforms config == [ ]
+      && chosen config "graphics" == [ ]
+      # NetworkManager configures the interfaces; the report adds no dhcpcd.
+      && config.networking.interfaces == { }
+      && !(config.systemd.services ? dhcpcd)
     );
     eval-hardware-usb4 = hardware "laptop-usb4" { } (
       config:
