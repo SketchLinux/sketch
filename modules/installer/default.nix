@@ -31,6 +31,23 @@ let
 
   sketchLib = import ../../lib { inherit inputs; };
 
+  # The kernels of sketch.kernel that the installer offers on each platform
+  # and that a binary cache has; the image carries all of them.
+  offlineKernels = {
+    x86_64-linux = [
+      "cachyos-x86-64-v2"
+      "cachyos-x86-64-v3"
+      "cachyos-x86-64-v4"
+      "cachyos-zen4"
+    ];
+    aarch64-linux = [ "upstream" ];
+  };
+
+  bootMenu = inputs.sketch-plymouth.packages.${system}.grub-theme.override {
+    version = config.system.nixos.release;
+    machine = pkgs.stdenv.hostPlatform.uname.processor;
+  };
+
   reference = sketchLib.mkSystem {
     modules = [
       {
@@ -64,6 +81,41 @@ in
   };
 
   config = {
+    # The boot menu of the image, drawn like the boot screen and the
+    # installer: GRUB for UEFI, syslinux for BIOS. Its entries read
+    # "Sketch Linux 26.11 Installer".
+    system.nixos.distroName = "Sketch Linux";
+    system.nixos.label = config.system.nixos.release;
+    isoImage.grubTheme = bootMenu;
+    isoImage.splashImage = "${bootMenu}/splash.png";
+    isoImage.syslinuxTheme = ''
+      MENU TITLE
+      MENU RESOLUTION 800 600
+      MENU CLEAR
+      MENU VSHIFT 8
+      MENU ROWS 6
+      MENU MARGIN 14
+      MENU CMDLINEROW -4
+      MENU TIMEOUTROW -3
+      MENU TABMSGROW  -2
+      MENU HELPMSGROW -1
+      MENU HELPMSGENDROW -1
+
+      #                                FG:AARRGGBB  BG:AARRGGBB   shadow
+      MENU COLOR BORDER       30;44      #00000000    #00000000   none
+      MENU COLOR SCREEN       37;40      #FF9FE6FF    #00000000   none
+      MENU COLOR TABMSG       31;40      #FF5E8FA3    #00000000   none
+      MENU COLOR TIMEOUT      1;37;40    #FFFFB020    #00000000   none
+      MENU COLOR TIMEOUT_MSG  37;40      #FFFFB020    #00000000   none
+      MENU COLOR CMDMARK      1;36;40    #FF9FE6FF    #00000000   none
+      MENU COLOR CMDLINE      37;40      #FF9FE6FF    #00000000   none
+      MENU COLOR TITLE        1;36;44    #00000000    #00000000   none
+      MENU COLOR UNSEL        37;44      #FF5E8FA3    #00000000   none
+      MENU COLOR SEL          7;37;40    #FF9FE6FF    #FF0A141D   none
+      MENU COLOR HOTKEY       37;44      #FFFFB020    #00000000   none
+      MENU COLOR HOTSEL       7;37;40    #FFFFB020    #FF0A141D   none
+    '';
+
     boot.supportedFilesystems.zfs = true;
 
     # disko formats the disks; nixos-facter writes the hardware report
@@ -88,6 +140,15 @@ in
       # with the standard environment.
       pkgs.stdenv
     ]
+    # The same system with each kernel that the installer may choose for
+    # this platform, so that the kernel and its ZFS module are on the image
+    # whichever one the machine gets: an install without proprietary drivers
+    # never downloads or compiles a kernel.
+    ++ map (
+      kernel:
+      (cfg.system.extendModules { modules = [ { sketch.kernel = kernel; } ]; })
+      .config.system.build.toplevel
+    ) (offlineKernels.${system} or [ ])
     ++ lib.unique (flakeSources inputs.self);
   };
 }

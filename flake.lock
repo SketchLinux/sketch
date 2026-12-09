@@ -494,11 +494,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796788079,
-        "narHash": "sha256-eFcnraFUQNFruYkuUwjZCEDKsF+T/sSVnsl5Wh9kA0M=",
+        "lastModified": 1796835706,
+        "narHash": "sha256-Dw4qLwlne6PB7WuuxPN2VFiDmgi5um9n5uDOL7XlYb8=",
         "owner": "SketchLinux",
         "repo": "sketch-control-panel",
-        "rev": "deab80237d2bde6c9c5f70fa51e5d38865507290",
+        "rev": "2c4a7f60e08b5c0902d8d5b8c2a35ef5694a23b7",
         "type": "github"
       },
       "original": {
@@ -517,11 +517,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796838247,
+        "lastModified": 1796839115,
         "narHash": "sha256-/oYCDfFcbrq9rMpOiyCP9BvawRcrsBIg733H0Xrpe4E=",
         "owner": "SketchLinux",
         "repo": "sketch-eye-saver",
-        "rev": "c2c601bdb28d57beea0f3e8b56b48ceaf5d1c9ea",
+        "rev": "8bf8dda84fcce8dd609694229822cef958f8d1a2",
         "type": "github"
       },
       "original": {
@@ -533,11 +533,11 @@
     "sketch-installer": {
       "flake": false,
       "locked": {
-        "lastModified": 1796831604,
-        "narHash": "sha256-uxGeIiexaQBIY7ce1ZheSX5Oy2+bje2p3jG3RUg6xRw=",
+        "lastModified": 1796854038,
+        "narHash": "sha256-7VpV+BrFDJt1+wGjmFA57xvV1duKEzIcI+/W76NVK+c=",
         "owner": "SketchLinux",
         "repo": "sketch-installer",
-        "rev": "f2d049696cce7ffae53f9b73b9d0426d7aa4babb",
+        "rev": "65a2f5a468ee2ae23f36d5c56443c420f40cc8f8",
         "type": "github"
       },
       "original": {
@@ -554,11 +554,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796835557,
-        "narHash": "sha256-sOALLnXrRcmA339WHV/xbOywC7qFafbi20qHyFbGfEQ=",
+        "lastModified": 1796853815,
+        "narHash": "sha256-ksrOmk75k8HO8ZC0pSx3UIqQ2cz0qiLUUY6GMLSPqTc=",
         "owner": "SketchLinux",
         "repo": "sketch-plymouth",
-        "rev": "f9fd0a921ec4163383afbfd17ed5e2d6fb8dd4e7",
+        "rev": "51ba0c2af98b51c86c7f02e6d3134ef0fe38a3fc",
         "type": "github"
       },
       "original": {
