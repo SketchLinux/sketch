@@ -45,6 +45,7 @@ you want to add in plain Nix.
 | `sketch.keyboard.variant` | `""` | XKB variant of the layout |
 | `sketch.snapshots.keep` | `{ hourly = 24; daily = 14; weekly = 8; }` | snapshots to keep after the last hour; `0` keeps none of that kind |
 | `sketch.vpn.killSwitch` | `false` | block traffic outside WireGuard, see below |
+| `sketch.drivers.nonfree` | `false` | proprietary drivers of the hardware rules, see below |
 
 Everything else is ordinary NixOS and home-manager. Lists and attribute
 sets merge with Sketch; the locale and the boot loader settings are defaults
@@ -165,6 +166,25 @@ zrepl keeps every snapshot of the last hour, then one per hour, day and week,
 as many as `sketch.snapshots.keep` gives. Snapshots that you make yourself,
 with a name that does not start with `zrepl_`, are never deleted.
 
+## Hardware
+
+With a [nixos-facter](https://github.com/nix-community/nixos-facter) report
+of the machine (`sudo nixos-facter -o facter.json`), NixOS configures the
+firmware, the initrd modules and the graphics from what is in the machine.
+Put the report next to the host file instead of `hardware.nix`; `mkHosts`
+uses `facter.json` there, and with `mkSystem` you set
+`hardware.facter.reportPath = ./facter.json;`.
+
+Sketch adds drivers and settings from the rules in [`hardware/`](hardware/README.md):
+one rule per GPU (`graphics.toml`) and per NPU (`accelerators.toml`), and
+rules for the machine model, vendor and chassis (`platforms.toml`), for
+example the ASUS ROG services or the nixos-hardware module of a Framework
+model. Rules for proprietary software, such as the NVIDIA driver, apply only
+with `sketch.drivers.nonfree = true;`, unless the hardware has no free driver
+(GB10). With an integrated GPU and an NVIDIA GPU, the NVIDIA GPU is set up
+for PRIME offload: start a program on it with `nvidia-offload <program>`.
+`config.sketch.drivers.selected` shows the rules that apply.
+
 ## VPN
 
 WireGuard is the VPN of Sketch: import a configuration with NetworkManager,
@@ -227,8 +247,8 @@ the image.
 
 ## Checks
 
-`nix flake check` evaluates example machines for every layout and for the
-options above, makes sure wrong layouts and negative snapshot counts fail,
+`nix flake check` evaluates example machines for every layout, for the
+options above and for example hardware reports (`checks/reports`), makes sure wrong layouts and negative snapshot counts fail,
 evaluates the installer image, and on x86_64 installs a RAID 10 of four disks in a VM
 with disko, boots it, and checks the pool, the ESP copies, sshd, and that the
 root is rolled back while `/persist` is kept.

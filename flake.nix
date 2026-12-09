@@ -45,6 +45,13 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Modules for single machine models, imported by the platform rules of
+    # hardware/platforms.toml.
+    nixos-hardware = {
+      url = "github:NixOS/nixos-hardware";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # The installer program of the live image. Its package.nix is built with
     # the nixpkgs of Sketch; without it the image shows a message instead.
     sketch-installer = {

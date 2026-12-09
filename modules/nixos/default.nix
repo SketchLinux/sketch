@@ -14,6 +14,7 @@
     inputs.comin.nixosModules.comin
 
     (import ./kernel.nix { inherit inputs; })
+    (import ./hardware.nix { inherit inputs; })
     ./scheduler.nix
     ./storage.nix
     ./usb-unlock.nix

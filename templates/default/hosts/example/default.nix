@@ -6,6 +6,8 @@
 # to the imports below.
 { pkgs, sketch, ... }:
 {
+  # Or, instead of hardware.nix, the report of nixos-facter in facter.json
+  # (sudo nixos-facter -o facter.json); mkHosts uses it when it exists.
   imports = [ ./hardware.nix ];
 
   networking.hostName = "example";
@@ -52,6 +54,10 @@
 
   # Block all traffic outside WireGuard; the local network stays reachable.
   # sketch.vpn.killSwitch = true;
+
+  # Proprietary drivers for this hardware (hardware/*.toml in Sketch), for
+  # example the NVIDIA driver.
+  # sketch.drivers.nonfree = true;
 
   # Pull this repository and switch to it automatically:
   # services.comin = {

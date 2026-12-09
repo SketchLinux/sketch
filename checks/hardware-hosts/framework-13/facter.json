@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "system": "x86_64-linux",
+  "hardware": {
+    "cpu": [
+      {
+        "vendor_name": "AuthenticAMD"
+      }
+    ],
+    "graphics_card": [
+      {
+        "index": 30,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "sub_class": {
+          "hex": "0000",
+          "value": 0
+        },
+        "vendor": {
+          "hex": "1002",
+          "value": 4098
+        },
+        "device": {
+          "hex": "150e",
+          "value": 5390,
+          "name": "Strix"
+        },
+        "sysfs_bus_id": "0000:c1:00.0",
+        "sysfs_id": "/devices/pci0000:00/0000:c1:00.0",
+        "driver_modules": [
+          "amdgpu"
+        ]
+      }
+    ],
+    "pci": [
+      {
+        "index": 30,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "sub_class": {
+          "hex": "0000",
+          "value": 0
+        },
+        "vendor": {
+          "hex": "1002",
+          "value": 4098
+        },
+        "device": {
+          "hex": "150e",
+          "value": 5390,
+          "name": "Strix"
+        },
+        "sysfs_bus_id": "0000:c1:00.0",
+        "sysfs_id": "/devices/pci0000:00/0000:c1:00.0",
+        "driver_modules": [
+          "amdgpu"
+        ]
+      },
+      {
+        "index": 31,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0011",
+          "value": 17
+        },
+        "sub_class": {
+          "hex": "0080",
+          "value": 128
+        },
+        "vendor": {
+          "hex": "1022",
+          "value": 4130
+        },
+        "device": {
+          "hex": "17f0",
+          "value": 6128,
+          "name": "NPU"
+        },
+        "sysfs_bus_id": "0000:c2:00.1",
+        "sysfs_id": "/devices/pci0000:00/0000:c2:00.1",
+        "driver_modules": [
+          "amdxdna"
+        ]
+      }
+    ]
+  },
+  "smbios": {
+    "system": {
+      "manufacturer": "Framework",
+      "product": "Laptop 13 (AMD Ryzen AI 300 Series)",
+      "version": ""
+    },
+    "board": {
+      "manufacturer": "Framework",
+      "product": "Example Board",
+      "version": ""
+    },
+    "chassis": [
+      {
+        "chassis_type": {
+          "hex": "000a",
+          "value": 10
+        }
+      }
+    ]
+  }
+}
