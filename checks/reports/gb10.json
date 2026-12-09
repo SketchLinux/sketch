@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "system": "aarch64-linux",
+  "hardware": {
+    "cpu": [
+      {
+        "vendor_name": "ARM"
+      }
+    ],
+    "graphics_card": [
+      {
+        "index": 60,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "sub_class": {
+          "hex": "0002",
+          "value": 2
+        },
+        "vendor": {
+          "hex": "10de",
+          "value": 4318
+        },
+        "device": {
+          "hex": "2e12",
+          "value": 11794,
+          "name": "GB10"
+        },
+        "sysfs_bus_id": "000f:01:00.0",
+        "sysfs_id": "/devices/pci000f:00/000f:01:00.0",
+        "driver_modules": [
+          "nouveau"
+        ]
+      }
+    ],
+    "pci": [
+      {
+        "index": 60,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "sub_class": {
+          "hex": "0002",
+          "value": 2
+        },
+        "vendor": {
+          "hex": "10de",
+          "value": 4318
+        },
+        "device": {
+          "hex": "2e12",
+          "value": 11794,
+          "name": "GB10"
+        },
+        "sysfs_bus_id": "000f:01:00.0",
+        "sysfs_id": "/devices/pci000f:00/000f:01:00.0",
+        "driver_modules": [
+          "nouveau"
+        ]
+      }
+    ]
+  },
+  "smbios": {
+    "system": {
+      "manufacturer": "Example Corp",
+      "product": "Example GB10 Workstation",
+      "version": ""
+    },
+    "board": {
+      "manufacturer": "Example Corp",
+      "product": "Example Board",
+      "version": ""
+    },
+    "chassis": [
+      {
+        "chassis_type": {
+          "hex": "0003",
+          "value": 3
+        }
+      }
+    ]
+  }
+}

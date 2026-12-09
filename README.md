@@ -183,7 +183,9 @@ model. Rules for proprietary software, such as the NVIDIA driver, apply only
 with `sketch.drivers.nonfree = true;`, unless the hardware has no free driver
 (GB10). With an integrated GPU and an NVIDIA GPU, the NVIDIA GPU is set up
 for PRIME offload: start a program on it with `nvidia-offload <program>`.
-`config.sketch.drivers.selected` shows the rules that apply.
+`config.sketch.drivers.selected` shows the rules that apply. A rule only
+gives defaults: what the host sets, for example `hardware.nvidia.package`,
+stays.
 
 ## VPN
 
