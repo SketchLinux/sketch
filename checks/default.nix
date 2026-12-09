@@ -332,7 +332,22 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
         plain = hosts.plain.config.system.build.toplevel;
       }
     );
-  eval-installer-image = evaluates "installer-image" self.packages.${system}.installer-image;
+  # The installer runs as an ordinary user, who may run only the helper as
+  # root.
+  eval-installer-image =
+    let
+      inherit (self.nixosConfigurations."installer-${system}") config;
+      rules = lib.filter (r: lib.elem "installer" (r.users or [ ])) config.security.sudo.extraRules;
+    in
+    assert lib.assertMsg (
+      config.services.cage.user == "installer"
+      && !lib.elem "wheel" config.users.users.installer.extraGroups
+      &&
+        map (c: c.command) (lib.concatMap (r: r.commands) rules) == [
+          (toString config.sketch.installer.helper)
+        ]
+    ) "the installer user has more than the helper";
+    evaluates "installer-image" self.packages.${system}.installer-image;
 
   reject-negative-snapshots = rejects "negative-snapshots" layouts.single {
     sketch.snapshots.keep.daily = -1;
