@@ -140,6 +140,17 @@ in
 
     prefer-no-csd = true;
 
+    # sketch.keyboard. Without it niri reads the layout from systemd-localed,
+    # which is us.
+    input.keyboard.xkb =
+      let
+        keyboard = osConfig.sketch.keyboard;
+      in
+      lib.mkIf (keyboard.layout != "us" || keyboard.variant != "") {
+        layout = lib.mkDefault keyboard.layout;
+        variant = lib.mkIf (keyboard.variant != "") (lib.mkDefault keyboard.variant);
+      };
+
     spawn-at-startup = [
       {
         command = [
