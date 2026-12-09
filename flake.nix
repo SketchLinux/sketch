@@ -52,6 +52,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # The boot screen (Plymouth theme).
+    sketch-plymouth = {
+      url = "github:SketchLinux/sketch-plymouth";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # The installer program of the live image. Its package.nix is built with
     # the nixpkgs of Sketch; without it the image shows a message instead.
     sketch-installer = {

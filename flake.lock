@@ -482,6 +482,7 @@
         "nixpkgs": "nixpkgs_5",
         "sketch-control-panel": "sketch-control-panel",
         "sketch-installer": "sketch-installer",
+        "sketch-plymouth": "sketch-plymouth",
         "vicinae": "vicinae"
       }
     },
@@ -519,6 +520,26 @@
         "owner": "SketchLinux",
         "ref": "main",
         "repo": "sketch-installer",
+        "type": "github"
+      }
+    },
+    "sketch-plymouth": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796835557,
+        "narHash": "sha256-sOALLnXrRcmA339WHV/xbOywC7qFafbi20qHyFbGfEQ=",
+        "owner": "SketchLinux",
+        "repo": "sketch-plymouth",
+        "rev": "f9fd0a921ec4163383afbfd17ed5e2d6fb8dd4e7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "SketchLinux",
+        "repo": "sketch-plymouth",
         "type": "github"
       }
     },

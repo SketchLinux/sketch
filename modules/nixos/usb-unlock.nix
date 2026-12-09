@@ -38,6 +38,8 @@
     lib.mkEnableOption "unlocking the root pool from a USB stick labelled ZFSKEY";
 
   config = lib.mkIf config.sketch.storage.usbUnlock.enable {
+    sketch.plymouth.hint = lib.mkDefault "or insert the key stick";
+
     # USB mass storage (BOT and UAS) is autoloaded by udev; vfat and its
     # codepages must be force-loaded because nothing modprobes them for a manual
     # mount(2) in initrd.
