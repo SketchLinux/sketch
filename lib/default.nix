@@ -6,7 +6,10 @@ let
   sketchModule = import ../modules/nixos { inherit inputs; };
 
   self = {
-    # One NixOS system with Sketch. Every argument is optional:
+    # One NixOS system with Sketch. It adds the module argument `sketch`
+    # (sketch.lib). To use nixosModules.default with lib.nixosSystem
+    # instead, pass specialArgs.sketch = { inherit (sketch) lib; } yourself.
+    # Every argument is optional:
     #   modules      your NixOS modules (the host file, hardware.nix, ...)
     #   specialArgs  extra module arguments, for example { inherit inputs; }
     #   system       only when no module sets nixpkgs.hostPlatform
@@ -18,11 +21,12 @@ let
       }:
       lib.nixosSystem (
         {
-          specialArgs = specialArgs // {
+          specialArgs = {
             sketch = {
               lib = self;
             };
-          };
+          }
+          // specialArgs;
           modules = [ sketchModule ] ++ modules;
         }
         // lib.optionalAttrs (system != null) { inherit system; }
@@ -38,32 +42,41 @@ let
         self.mkSystem (
           args
           // {
-            modules = [ (dir + "/${name}") ] ++ (args.modules or [ ]);
+            modules = [
+              (dir + "/${name}")
+              # comin switches to nixosConfigurations.<hostName>.
+              { networking.hostName = lib.mkDefault name; }
+            ]
+            ++ (args.modules or [ ]);
           }
         )
       ) (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir));
 
-    # Values for `sketch.storage`. A disk is a path under /dev/disk/by-id.
-    # A list of disks names them disk0, disk1, ... in order; an attribute set
-    # gives each disk a name of up to 7 characters, which goes into the
-    # partition labels. The first disk holds /boot.
+    # Values for `sketch.storage.vdevs`. A disk is a path under
+    # /dev/disk/by-id. A list of disks names them disk0, disk1, ... in order;
+    # an attribute set gives each disk a name of up to 7 characters, which
+    # goes into the partition labels. The first disk holds /boot: the first
+    # of the list, or the alphabetically first name of the attribute set.
     zfs = {
       # One disk.
-      single = disk: {
-        vdevs = [ (self.zfs.vdev.stripe (if builtins.isString disk then [ disk ] else disk)) ];
-      };
+      single =
+        disk:
+        assert lib.assertMsg
+          (builtins.isString disk || (builtins.isAttrs disk && lib.length (lib.attrNames disk) == 1))
+          "sketch.lib.zfs.single: give one disk, a path or { name = path; }; for several use stripe or mirror";
+        [ (self.zfs.vdev.stripe (if builtins.isString disk then [ disk ] else disk)) ];
 
       # Several disks, no redundancy (RAID 0).
-      stripe = disks: { vdevs = [ (self.zfs.vdev.stripe disks) ]; };
+      stripe = disks: [ (self.zfs.vdev.stripe disks) ];
 
       # One mirror (RAID 1).
-      mirror = disks: { vdevs = [ (self.zfs.vdev.mirror disks) ]; };
+      mirror = disks: [ (self.zfs.vdev.mirror disks) ];
 
       # One RAID-Z vdev with 1, 2 or 3 parity disks.
-      raidz = parity: disks: { vdevs = [ (self.zfs.vdev.raidz parity disks) ]; };
+      raidz = parity: disks: [ (self.zfs.vdev.raidz parity disks) ];
 
       # Several vdevs in one pool, for example two mirrors (RAID 10).
-      pool = vdevs: { inherit vdevs; };
+      pool = vdevs: vdevs;
 
       vdev = {
         stripe = disks: {

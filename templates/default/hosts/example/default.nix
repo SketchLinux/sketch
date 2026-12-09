@@ -13,7 +13,7 @@
   #   sketch.lib.zfs.mirror [ a b ]          sketch.lib.zfs.stripe [ a b ]
   #   sketch.lib.zfs.raidz 2 [ a b c d ]
   #   sketch.lib.zfs.pool [ (sketch.lib.zfs.vdev.mirror [ a b ]) (sketch.lib.zfs.vdev.mirror [ c d ]) ]
-  sketch.storage = sketch.lib.zfs.single "/dev/disk/by-id/nvme-CHANGE-ME";
+  sketch.storage.vdevs = sketch.lib.zfs.single "/dev/disk/by-id/nvme-CHANGE-ME";
 
   sketch.users = {
     alice = sketch.lib.admin {
@@ -29,6 +29,11 @@
 
   # Software for every account.
   sketch.packages = with pkgs; [ ];
+
+  # The kernel, from the set Sketch builds (default: cachyos-x86-64-v3 on
+  # x86_64, upstream on aarch64): upstream, cachyos-x86-64-v2/-v4,
+  # cachyos-zen4, nvidia-gb10, snapdragon-x.
+  # sketch.kernel = "cachyos-zen4";
 
   # sketch.mobile.enable = true;          # a machine with a battery
   # sketch.timeZone = "Europe/Berlin";    # default: follow the location

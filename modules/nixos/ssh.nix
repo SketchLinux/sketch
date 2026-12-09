@@ -2,10 +2,8 @@
 #
 #   * sshd listens on sketch.ssh.port (5678); port 22 belongs to the
 #     honeypot (honeypot.nix) while that is on.
-#   * Host keys live in /persist/etc/ssh, so they survive the rollback of the
-#     root. The first is ML-DSA-44 + Ed25519, which stays secure while either
-#     algorithm does. The Ed25519 key is for clients that do not know the
-#     hybrid yet.
+#   * The host key lives in /persist/etc/ssh, so it survives the rollback of
+#     the root.
 #   * Login keys come from sketch.users.<name>.keys. Use ML-DSA-44 + Ed25519
 #     keys: ssh-keygen -t mldsa44-ed25519.
 { config, lib, ... }:
@@ -58,10 +56,6 @@ in
       };
 
       hostKeys = [
-        {
-          path = "/persist/etc/ssh/ssh_host_mldsa44_ed25519_key";
-          type = "mldsa44-ed25519";
-        }
         {
           path = "/persist/etc/ssh/ssh_host_ed25519_key";
           type = "ed25519";

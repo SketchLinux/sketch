@@ -62,6 +62,10 @@
       # Everything that makes a Sketch system. lib.mkSystem imports it.
       nixosModules.default = import ./modules/nixos { inherit inputs; };
 
+      # The kernel set alone (sketch.kernel), for images such as an installer
+      # that must boot the same kernel as the installed system.
+      nixosModules.kernel = import ./modules/nixos/kernel.nix { inherit inputs; };
+
       templates.default = {
         path = ./templates/default;
         description = "A Sketch Linux host";

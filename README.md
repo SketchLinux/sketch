@@ -6,8 +6,8 @@ you want to add in plain Nix.
 
 **Fixed by Sketch**
 
-- Kernel: CachyOS (latest, ThinLTO, x86-64-v3) on x86_64; latest mainline on
-  aarch64. ZFS from the CachyOS source, matched to the kernel.
+- Kernel: one of the kernels Sketch builds (below), with the ZFS from the
+  CachyOS source matched to it.
 - Scheduler: sched_ext `scx_lavd` in Gaming mode.
 - Storage: one encrypted ZFS pool, an ephemeral root rolled back to a blank
   snapshot on every boot, and `/persist` for the state that must survive.
@@ -24,7 +24,8 @@ you want to add in plain Nix.
 
 | Option | Default | |
 |---|---|---|
-| `sketch.storage` | — | disks and layout, from `sketch.lib.zfs` |
+| `sketch.storage.vdevs` | — | disks and layout, from `sketch.lib.zfs` |
+| `sketch.kernel` | see below | one of the kernels Sketch builds |
 | `sketch.users` | — | accounts with a role, `admin` or `guest` |
 | `sketch.packages` | `[ ]` | packages for every account |
 | `sketch.mobile.enable` | `false` | battery, lid, power profiles |
@@ -35,7 +36,21 @@ you want to add in plain Nix.
 | `sketch.storage.usbUnlock.enable` | `false` | pool passphrase from a USB stick |
 | `sketch.storage.espSize` | `"1G"` | |
 
-Everything else is ordinary NixOS and home-manager, and merges with Sketch.
+Everything else is ordinary NixOS and home-manager. Lists and attribute
+sets merge with Sketch; the locale, the keymap and the boot loader settings
+are defaults you can set. The fixed parts need `lib.mkForce`.
+
+## Kernels
+
+| `sketch.kernel` | |
+|---|---|
+| `cachyos-x86-64-v3` | x86_64 default: CachyOS, latest, ThinLTO, CPUs from about 2015 on |
+| `cachyos-x86-64-v2` | the same for older CPUs |
+| `cachyos-x86-64-v4` | the same for CPUs with AVX-512 |
+| `cachyos-zen4` | the same tuned for AMD Zen 4 and Zen 5 |
+| `upstream` | x86_64 and aarch64 (aarch64 default): the latest kernel of nixpkgs, for hardware the installer does not recognise |
+| `nvidia-gb10` | NVIDIA's kernel for the GB10 platform (DGX Spark and its OEM machines) |
+| `snapdragon-x` | upstream with the linux-sp11 patches for Snapdragon X tablets |
 
 ## Start
 
@@ -53,7 +68,7 @@ A host is a directory under `hosts/`:
   networking.hostName = "atlas";
   networking.hostId = "8425e349"; # head -c4 /dev/urandom | od -A none -t x4
 
-  sketch.storage = sketch.lib.zfs.mirror [
+  sketch.storage.vdevs = sketch.lib.zfs.mirror [
     "/dev/disk/by-id/nvme-A"
     "/dev/disk/by-id/nvme-B"
   ];
@@ -90,23 +105,27 @@ outputs = inputs@{ sketch, ... }: {
 ## Storage
 
 ```nix
-sketch.storage = sketch.lib.zfs.single "/dev/disk/by-id/nvme-A";
-sketch.storage = sketch.lib.zfs.stripe [ a b ];            # RAID 0
-sketch.storage = sketch.lib.zfs.mirror [ a b ];            # RAID 1
-sketch.storage = sketch.lib.zfs.raidz 2 [ a b c d ];       # RAID-Z1 to Z3
-sketch.storage = sketch.lib.zfs.pool [                     # RAID 10
+sketch.storage.vdevs = sketch.lib.zfs.single "/dev/disk/by-id/nvme-A";
+sketch.storage.vdevs = sketch.lib.zfs.stripe [ a b ];      # RAID 0
+sketch.storage.vdevs = sketch.lib.zfs.mirror [ a b ];      # RAID 1
+sketch.storage.vdevs = sketch.lib.zfs.raidz 2 [ a b c d ]; # RAID-Z1 to Z3
+sketch.storage.vdevs = sketch.lib.zfs.pool [               # RAID 10
   (sketch.lib.zfs.vdev.mirror [ a b ])
   (sketch.lib.zfs.vdev.mirror [ c d ])
 ];
 ```
 
-Disks given as a list are named `disk0`, `disk1`, ...; an attribute set
-names them yourself (up to 7 characters, used in the partition labels):
-`sketch.lib.zfs.mirror { nvme0 = a; nvme1 = b; }`.
+Disks given as a list are named `disk0`, `disk1`, ... in order; an
+attribute set names them yourself (up to 7 characters, used in the partition
+labels `disk-<name>-ESP-<name>` and `disk-<name>-zfs-<name>`):
+`sketch.lib.zfs.mirror { nvme0 = a; nvme1 = b; }`. The first disk (of the
+list, or the alphabetically first name) holds `/boot`.
 
-Every disk gets an EFI system partition. The first is `/boot`; the others
-are kept the same after each bootloader install, so the machine boots
-without the first disk.
+Every disk gets an EFI system partition. The others are copies of `/boot`,
+updated after each bootloader install while their disk is present, and with
+several disks no ESP is required for the boot. Whether the firmware starts
+from a copy when the first disk is gone depends on the firmware: it must try
+the removable-media path `EFI/BOOT/BOOT*.EFI` of the other disks.
 
 The pool `rpool` is encrypted with a passphrase. At installation disko reads
 it from `/tmp/zfs.key`; after that the machine asks for it at boot. Datasets:
@@ -123,13 +142,16 @@ Add datasets of your own under `disko.devices.zpool.rpool.datasets`.
 ## Users
 
 `admin` users get sudo, NetworkManager, the system controls of the control
-panel, and Nix trust. `guest` users get none of these, and an `AGENTS.md`
-with house rules for coding agents. Both get the Sketch home, a gnome-keyring
-Secret Service (`keyring.enable = false` to bring your own), and a password
-hash from `/persist/secrets/<name>.hash`:
+panel, and Nix trust. `guest` users get none of these, an `AGENTS.md`
+with house rules for coding agents, and a gnome-keyring Secret Service
+(`guest-keyring`). Both get the Sketch home and a password hash from
+`hashedPasswordFile` (default `/persist/secrets/<name>.hash`). Without the
+file the account is locked, so write the hashes during the installation:
 
 ```sh
-mkpasswd -m yescrypt | sudo tee /persist/secrets/alice.hash >/dev/null
+install -d -m 700 /mnt/persist/secrets
+mkpasswd -m yescrypt | install -m 600 /dev/stdin /mnt/persist/secrets/alice.hash
+mkpasswd -m yescrypt | install -m 600 /dev/stdin /mnt/persist/secrets/root.hash
 ```
 
 SSH keys: use ML-DSA-44 + Ed25519 (`ssh-keygen -t mldsa44-ed25519`). Sketch
@@ -150,8 +172,16 @@ services.comin = {
 ## Checks
 
 `nix flake check` evaluates example machines for every layout, makes sure
-wrong layouts fail, and on x86_64 installs a two-disk mirror in a VM, boots
-it, and checks that the root is rolled back and `/persist` is kept.
+wrong layouts fail, and on x86_64 installs a RAID 10 of four disks in a VM
+with disko, boots it, and checks the pool, the ESP copies, sshd, and that the
+root is rolled back while `/persist` is kept.
+
+## Without mkSystem
+
+`nixosModules.default` works with `lib.nixosSystem` too; pass
+`specialArgs.sketch = { inherit (sketch) lib; }` so that host files can use
+`sketch.lib`. A user's `home` module gets the arguments of
+`home-manager.extraSpecialArgs`, which you set as usual.
 
 ## License
 

@@ -20,7 +20,7 @@ let
             nixpkgs.hostPlatform = system;
             networking.hostName = "check";
             networking.hostId = "8425e349";
-            sketch.storage = storage sketch.lib.zfs;
+            sketch.storage.vdevs = storage sketch.lib.zfs;
             sketch.users = {
               alice = sketch.lib.admin { keys = [ "ssh-mldsa44-ed25519 AAAA" ]; };
               bob = sketch.lib.guest { };
@@ -98,45 +98,28 @@ let
     in
     assert lib.assertMsg (!result.success) "storage layout ${name} was accepted";
     pkgs.runCommand "sketch-reject-${name}" { } "touch $out";
-  # Install on two virtual disks, boot, and reboot once. The pool key stays
-  # in a file that the test puts into the initrd, so that no prompt waits.
+
+  # Install a RAID 10 (two mirrors) on four virtual disks, boot, and reboot
+  # once. The pool key stays in a file that the test puts into the initrd, so
+  # that no prompt waits.
   vm = self.inputs.disko.lib.testLib.makeDiskoTest {
     inherit pkgs;
-    name = "sketch-mirror";
+    name = "sketch-raid10";
     extendModules =
-      (host
-        (
-          zfs:
-          zfs.mirror [
-            (disk 0)
-            (disk 1)
-          ]
-        )
-        {
-          sketch.honeypot.enable = false; # its image needs the network
-        }
-      ).extendModules;
-    disko-config =
-      let
-        devices =
-          (host (
-            zfs:
-            zfs.mirror [
-              (disk 0)
-              (disk 1)
-            ]
-          ) { }).config.disko.devices;
-      in
-      {
-        disko.devices = lib.recursiveUpdate devices {
-          zpool.rpool.rootFsOptions.keylocation = "file:///tmp/secret.key";
-          zpool.rpool.postCreateHook = "";
-        };
+      (host layouts.raid10 {
+        sketch.honeypot.enable = false; # its image needs the network
+      }).extendModules;
+    disko-config = {
+      disko.devices = lib.recursiveUpdate (host layouts.raid10 { }).config.disko.devices {
+        zpool.rpool.rootFsOptions.keylocation = "file:///tmp/secret.key";
+        zpool.rpool.postCreateHook = "";
       };
+    };
     extraInstallerConfig.networking.hostId = "8425e349";
     extraTestScript = ''
-      machine.succeed("zpool status rpool | grep -q mirror")
-      machine.succeed("mountpoint /boot && mountpoint /boot-fallback")
+      machine.succeed("test $(zpool status rpool | grep -c mirror-) = 2")
+      machine.succeed("mountpoint /boot && mountpoint /boot-fallback && mountpoint /boot-fallback3")
+      machine.succeed("test -e /boot-fallback3/EFI/systemd/systemd-bootx64.efi")
       machine.succeed("id alice && id bob")
       machine.wait_for_unit("sshd.service")
       machine.wait_for_open_port(5678)
@@ -151,7 +134,7 @@ let
     '';
   };
 in
-lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-mirror = vm; }
+lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
 // lib.mapAttrs' (name: storage: lib.nameValuePair "eval-${name}" (evaluates name storage)) layouts
 // {
   reject-mirror-one-disk = rejects "mirror-one-disk" (zfs: zfs.mirror [ (disk 0) ]);
@@ -172,5 +155,5 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-mirror = vm; }
       (disk 0)
     ]
   );
-  reject-no-disk = rejects "no-disk" (zfs: { });
+  reject-no-disk = rejects "no-disk" (zfs: [ ]);
 }

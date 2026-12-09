@@ -8,10 +8,11 @@
 # Every user gets the Sketch home (modules/home) through home-manager, plus
 # their own `packages` and `home` module, and fish as the login shell.
 # Passwords: users.mutableUsers is false, and each hash is read from
-# /persist/secrets/<name>.hash (root: /persist/secrets/root.hash). Until the
-# file exists, the account is locked:
-#   mkpasswd -m yescrypt | sudo tee /persist/secrets/<name>.hash >/dev/null
-#   sudo chmod 600 /persist/secrets/<name>.hash
+# sketch.users.<name>.hashedPasswordFile, /persist/secrets/<name>.hash by
+# default (root: /persist/secrets/root.hash). Without the file the account is
+# locked, so write the hashes at installation, into /mnt/persist/secrets:
+#   install -d -m 700 /mnt/persist/secrets
+#   mkpasswd -m yescrypt | install -m 600 /dev/stdin /mnt/persist/secrets/<name>.hash
 { inputs }:
 {
   config,
@@ -54,6 +55,11 @@ let
           default = name;
           description = "The full name of the account.";
         };
+        hashedPasswordFile = mkOption {
+          type = types.str;
+          default = "/persist/secrets/${name}.hash";
+          description = "File with the password hash, for example from sops-nix or agenix.";
+        };
         keys = mkOption {
           type = types.listOf types.str;
           default = [ ];
@@ -75,28 +81,19 @@ let
           default = { };
           description = "A home-manager module for this user, merged with the Sketch home.";
         };
-        keyring.enable = mkOption {
-          type = types.bool;
-          default = true;
-          description = ''
-            A gnome-keyring Secret Service, unlocked at login without a prompt.
-            Turn it off for a user who runs another Secret Service, such as
-            KeePassXC.
-          '';
-        };
       };
     }
   );
 
   byRole = role: lib.attrNames (lib.filterAttrs (_: u: u.role == role) cfg);
-  keyringUsers = lib.attrNames (lib.filterAttrs (_: u: u.keyring.enable) cfg);
 
+  # Guests have no KeePassXC or other Secret Service of their own: they get
   # gnome-keyring, unlocked with a password made at the first start, so that
   # nobody types one. The password file is next to the keyring: this does not
   # protect the keyring from the account itself; it gives the account a
   # working Secret Service.
   keyring = pkgs.writeShellApplication {
-    name = "sketch-keyring";
+    name = "guest-keyring";
     runtimeInputs = [ pkgs.coreutils ];
     text = ''
       umask 077
@@ -125,6 +122,14 @@ in
 
   config = {
     assertions = [
+      {
+        assertion = !(cfg ? root);
+        message = "sketch.users: root is not a user of sketch.users; its password hash is /persist/secrets/root.hash.";
+      }
+      {
+        assertion = config.networking.hostId != "00000000";
+        message = "networking.hostId: give this machine its own id: head -c4 /dev/urandom | od -A none -t x4";
+      }
       {
         assertion = byRole "admin" != [ ];
         message = "sketch.users: give at least one user the role \"admin\" (sketch.lib.admin { }).";
@@ -155,7 +160,7 @@ in
         extraGroups = roleGroups.${u.role} ++ u.extraGroups;
         shell = pkgs.fish;
         homeMode = "700";
-        hashedPasswordFile = "/persist/secrets/${name}.hash";
+        inherit (u) hashedPasswordFile;
         openssh.authorizedKeys.keys = u.keys;
         # Rootless podman (distrobox) needs sub-uid ranges.
         autoSubUidGidRange = true;
@@ -176,14 +181,14 @@ in
       }) cfg;
     };
 
-    # Secret Service for the users that have keyring.enable. The package is
-    # used by store path only: from the system profile, its D-Bus activation
-    # and autostart files would start it for every user.
-    systemd.user.services.sketch-keyring = lib.mkIf (keyringUsers != [ ]) {
-      description = "Secret Service keyring";
+    # Secret Service for the guests. The package is used by store path only:
+    # from the system profile, its D-Bus activation and autostart files would
+    # start it for every user, also for those who run another Secret Service.
+    systemd.user.services.guest-keyring = lib.mkIf (byRole "guest" != [ ]) {
+      description = "Secret Service keyring for the guest accounts";
       wantedBy = [ "default.target" ];
       # "|" makes each line an alternative, so the unit starts for any of them.
-      unitConfig.ConditionUser = map (name: "|${name}") keyringUsers;
+      unitConfig.ConditionUser = map (name: "|${name}") (byRole "guest");
       serviceConfig = {
         Type = "dbus";
         BusName = "org.freedesktop.secrets";

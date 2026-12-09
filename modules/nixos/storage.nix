@@ -4,7 +4,8 @@
 # the zfs functions in lib/default.nix). The rest is fixed:
 #
 #   * Each disk: GPT -> [ ESP (vfat) | ZFS (rest) ]. Partition labels carry
-#     the disk name (ESP-<name>, zfs-<name>), so no two are the same. The ESP
+#     the disk name (disk-<name>-ESP-<name>, disk-<name>-zfs-<name>), so no
+#     two are the same. The ESP
 #     of the first disk is /boot; the others are copies, kept the same after
 #     every bootloader install, so the machine still boots without the first
 #     disk.
@@ -121,10 +122,10 @@ in
     vdevs = mkOption {
       type = types.listOf vdevType;
       default = [ ];
-      example = lib.literalExpression ''(sketch.lib.zfs.mirror [ "/dev/disk/by-id/nvme-A" "/dev/disk/by-id/nvme-B" ]).vdevs'';
+      example = lib.literalExpression ''sketch.lib.zfs.mirror [ "/dev/disk/by-id/nvme-A" "/dev/disk/by-id/nvme-B" ]'';
       description = ''
         The vdevs of the root pool. Set them with the functions of
-        sketch.lib.zfs: `sketch.storage = sketch.lib.zfs.single "/dev/disk/by-id/...";`
+        sketch.lib.zfs: `sketch.storage.vdevs = sketch.lib.zfs.single "/dev/disk/by-id/...";`
       '';
     };
 
@@ -139,7 +140,7 @@ in
     assertions = [
       {
         assertion = vdevs != [ ];
-        message = ''sketch.storage: no disks. Set for example sketch.storage = sketch.lib.zfs.single "/dev/disk/by-id/...";'';
+        message = ''sketch.storage.vdevs: no disks. Set for example sketch.storage.vdevs = sketch.lib.zfs.single "/dev/disk/by-id/...";'';
       }
       {
         assertion = duplicates names == [ ];
@@ -162,10 +163,15 @@ in
       message = "sketch.storage: the disk name \"${d.name}\" must be 1 to 7 characters from a-z, 0-9, _ and -.";
     }) allDisks;
 
-    warnings = map (
-      d:
-      "sketch.storage: ${d.device} can name another disk after a reboot; use a path under /dev/disk/by-id."
-    ) (lib.filter (d: !lib.hasPrefix "/dev/disk/by-" d.device) allDisks);
+    warnings =
+      lib.optional (lib.length (lib.unique (map (v: v.mode) vdevs)) > 1)
+        "sketch.storage.vdevs: the vdevs have different redundancy (${
+          toString (map (v: if v.mode == "" then "stripe" else v.mode) vdevs)
+        }); the pool is only as safe as its weakest vdev."
+      ++ map (
+        d:
+        "sketch.storage: ${d.device} can name another disk after a reboot; use a path under /dev/disk/by-id."
+      ) (lib.filter (d: !lib.hasPrefix "/dev/disk/by-" d.device) allDisks);
 
     disko.devices = {
       disk = lib.listToAttrs (
@@ -185,8 +191,9 @@ in
                     type = "filesystem";
                     format = "vfat";
                     mountpoint = espMount i;
-                    # A copy must not stop the boot when its disk is gone.
-                    mountOptions = [ "umask=0077" ] ++ lib.optional (i > 0) "nofail";
+                    # With several disks no ESP may stop the boot when its
+                    # disk is gone.
+                    mountOptions = [ "umask=0077" ] ++ lib.optional (lib.length allDisks > 1) "nofail";
                     extraArgs = [
                       "-n"
                       (lib.toUpper "ESP-${d.name}")
@@ -218,7 +225,10 @@ in
                 type = "topology";
                 vdev = map (v: {
                   mode = diskoMode v.mode;
-                  members = map (d: "/dev/disk/by-partlabel/zfs-${d.name}") v.disks;
+                  # The GPT label that disko gives the ZFS partition of each disk.
+                  members = map (
+                    d: "/dev/disk/by-partlabel/${config.disko.devices.disk.${d.name}.content.partitions.zfs.label}"
+                  ) v.disks;
                 }) vdevs;
               };
             };
@@ -246,7 +256,8 @@ in
           "local/root" = {
             type = "zfs_fs";
             mountpoint = "/";
-            postCreateHook = "zfs snapshot ${pool}/local/root@blank";
+            # Only once: disko runs the hook again when it formats again.
+            postCreateHook = "zfs list -t snapshot ${pool}/local/root@blank >/dev/null 2>&1 || zfs snapshot ${pool}/local/root@blank";
           };
           "local/nix" = {
             type = "zfs_fs";
@@ -265,9 +276,15 @@ in
     };
 
     # Keep the other ESPs the same as /boot.
+    # A copy whose disk is missing is skipped, so that a degraded machine can
+    # still switch.
     boot.loader.systemd-boot.extraInstallCommands = lib.concatMapStrings (mount: ''
-      ${pkgs.rsync}/bin/rsync -a --delete /boot/EFI/ ${mount}/EFI/
-      ${pkgs.rsync}/bin/rsync -a --delete /boot/loader/ ${mount}/loader/
+      if ${pkgs.util-linux}/bin/mountpoint -q ${mount}; then
+        ${pkgs.rsync}/bin/rsync -a --delete /boot/EFI/ ${mount}/EFI/
+        ${pkgs.rsync}/bin/rsync -a --delete /boot/loader/ ${mount}/loader/
+      else
+        echo "${mount} is not mounted; not copying the boot loader there" >&2
+      fi
     '') fallbacks;
 
     # --- ZFS ---
