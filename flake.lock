@@ -460,6 +460,7 @@
         "nix-cachyos-kernel": "nix-cachyos-kernel",
         "nixpkgs": "nixpkgs_5",
         "sketch-control-panel": "sketch-control-panel",
+        "sketch-installer": "sketch-installer",
         "vicinae": "vicinae"
       }
     },
@@ -480,6 +481,23 @@
       "original": {
         "owner": "SketchLinux",
         "repo": "sketch-control-panel",
+        "type": "github"
+      }
+    },
+    "sketch-installer": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796831604,
+        "narHash": "sha256-uxGeIiexaQBIY7ce1ZheSX5Oy2+bje2p3jG3RUg6xRw=",
+        "owner": "SketchLinux",
+        "repo": "sketch-installer",
+        "rev": "f2d049696cce7ffae53f9b73b9d0426d7aa4babb",
+        "type": "github"
+      },
+      "original": {
+        "owner": "SketchLinux",
+        "ref": "main",
+        "repo": "sketch-installer",
         "type": "github"
       }
     },
