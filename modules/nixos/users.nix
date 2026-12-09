@@ -2,7 +2,8 @@
 #
 #   admin  wheel (sudo), NetworkManager, video, audio; trusted by Nix; may
 #          use the system controls of the control panel.
-#   guest  no extra groups, so no sudo and no network settings. Gets a short
+#   guest  no extra groups, so no sudo; polkit denies every NetworkManager
+#          action, so no Wi-Fi switching or connecting either. Gets a short
 #          AGENTS.md for coding agents in ~ (copied only when absent).
 #
 # Every user gets the Sketch home (modules/home) through home-manager, plus
@@ -171,6 +172,10 @@ in
     home-manager = {
       useGlobalPkgs = true;
       useUserPackages = true;
+      # A file that home-manager takes over (for example a hand-written
+      # ~/.config/niri/config.kdl) is renamed to *.backup instead of stopping
+      # the activation.
+      backupFileExtension = "backup";
       users = lib.mapAttrs (_: u: {
         imports = [
           (import ../home { inherit inputs; })
@@ -196,6 +201,17 @@ in
         Restart = "on-failure";
       };
     };
+
+    # NetworkManager lets every active local session control networking.
+    # Guests may not: no switching Wi-Fi, no connecting or disconnecting.
+    security.polkit.extraConfig = lib.mkIf (byRole "guest" != [ ]) ''
+      polkit.addRule(function(action, subject) {
+        if (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 &&
+            ${builtins.toJSON (byRole "guest")}.indexOf(subject.user) >= 0) {
+          return polkit.Result.NO;
+        }
+      });
+    '';
 
     systemd.tmpfiles.rules = map (
       name: "C /home/${name}/AGENTS.md 0644 ${name} users - ${./guest-AGENTS.md}"

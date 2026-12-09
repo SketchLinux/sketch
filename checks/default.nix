@@ -108,6 +108,9 @@ let
     extendModules =
       (host layouts.raid10 {
         sketch.honeypot.enable = false; # its image needs the network
+        # disko's test library adds this only when it builds the system
+        # itself, not for extendModules.
+        boot.initrd.secrets."/tmp/secret.key" = pkgs.writeText "secret.key" "secretsecret";
       }).extendModules;
     disko-config = {
       disko.devices = lib.recursiveUpdate (host layouts.raid10 { }).config.disko.devices {
