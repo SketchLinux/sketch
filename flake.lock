@@ -554,11 +554,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796853815,
-        "narHash": "sha256-ksrOmk75k8HO8ZC0pSx3UIqQ2cz0qiLUUY6GMLSPqTc=",
+        "lastModified": 1796857015,
+        "narHash": "sha256-Puh3PL5HqBAu5mL+S8QgVljkGADtBGkrlOKIiCOoleg=",
         "owner": "SketchLinux",
         "repo": "sketch-plymouth",
-        "rev": "51ba0c2af98b51c86c7f02e6d3134ef0fe38a3fc",
+        "rev": "8b309b28090e6e8aa7b47f7b02f206afbb3c92e6",
         "type": "github"
       },
       "original": {
