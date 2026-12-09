@@ -34,13 +34,17 @@ let
 
     # nixosConfigurations from a directory: each subdirectory with a
     # default.nix is one host, named after the directory; the default.nix is
-    # the host module.
+    # the host module. The panel.nix next to it, which the Sketch Control
+    # Panel writes, is imported too when it exists.
     # The other arguments are those of mkSystem and apply to every host.
     mkHosts =
       dir: args:
       lib.mapAttrs
         (
           name: _:
+          let
+            panel = dir + "/${name}/panel.nix";
+          in
           self.mkSystem (
             args
             // {
@@ -49,6 +53,7 @@ let
                 # comin switches to nixosConfigurations.<hostName>.
                 { networking.hostName = lib.mkDefault name; }
               ]
+              ++ lib.optional (builtins.pathExists panel) panel
               ++ (args.modules or [ ]);
             }
           )

@@ -1,5 +1,9 @@
 # One machine. Everything here is ordinary NixOS; `sketch.*` holds the
 # choices that Sketch leaves to you, and `sketch.lib` has helpers for them.
+# The Sketch Control Panel writes its settings into ./panel.nix next to this
+# file; mkHosts imports it when it exists. With sketch.lib.mkSystem, add
+#   ++ lib.optional (builtins.pathExists ./panel.nix) ./panel.nix
+# to the imports below.
 { pkgs, sketch, ... }:
 {
   imports = [ ./hardware.nix ];

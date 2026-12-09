@@ -1,6 +1,6 @@
 # Checks: example machines for the layouts, roles and options evaluate to a
-# system, wrong settings fail with the Sketch assertion, the installer image
-# evaluates, and (x86_64) a VM
+# system, mkHosts imports the panel.nix of a host, wrong settings fail with
+# the Sketch assertion, the installer image evaluates, and (x86_64) a VM
 # installs a two-disk mirror with disko, boots it, and checks the rollback of
 # the root.
 {
@@ -180,6 +180,20 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
   eval-kill-switch = option "kill-switch" { sketch.vpn.killSwitch = true; } (
     config: config.networking.nftables.tables ? sketch-vpn-kill-switch
   );
+  # mkHosts imports panel.nix when the host directory has one.
+  eval-hosts =
+    let
+      hosts = self.lib.mkHosts ./hosts { modules = [ { nixpkgs.hostPlatform = system; } ]; };
+      killSwitch = name: hosts.${name}.config.networking.nftables.tables ? sketch-vpn-kill-switch;
+    in
+    assert lib.assertMsg (killSwitch "panel") "mkHosts did not import hosts/panel/panel.nix";
+    assert lib.assertMsg (!killSwitch "plain") "the host without panel.nix has the kill switch";
+    evaluates "hosts" (
+      pkgs.linkFarm "sketch-hosts" {
+        panel = hosts.panel.config.system.build.toplevel;
+        plain = hosts.plain.config.system.build.toplevel;
+      }
+    );
   eval-installer-image = evaluates "installer-image" self.packages.${system}.installer-image;
 
   reject-negative-snapshots = rejects "negative-snapshots" layouts.single {

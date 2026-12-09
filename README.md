@@ -112,6 +112,13 @@ outputs = inputs@{ sketch, ... }: {
 
 `sketch.lib.mkSystem { modules = [ ... ]; }` builds a single system instead.
 
+The Sketch Control Panel writes the settings that you change in it into
+`hosts/<name>/panel.nix`. `mkHosts` imports that file when it exists. With
+`mkSystem`, import it yourself when it exists:
+`imports = [ ./hardware.nix ] ++ lib.optional (builtins.pathExists ./panel.nix) ./panel.nix;`.
+A flake sees only the files that git knows; the control panel adds a new
+`panel.nix` with `git add --intent-to-add`.
+
 Keep the flake in `/persist/etc/nixos` (at installation:
 `/mnt/persist/etc/nixos`). It is bind-mounted at `/etc/nixos`; anything
 written to `/mnt/etc/nixos` directly is on the root that is rolled back at
