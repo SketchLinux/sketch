@@ -42,6 +42,7 @@
   environment.etc."gitconfig".text = ''
     [safe]
     	directory = /persist/etc/nixos
+    	directory = /etc/nixos
   '';
 
   # `nix shell nixpkgs#...` uses the nixpkgs of the system.

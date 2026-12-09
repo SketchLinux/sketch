@@ -102,6 +102,11 @@ outputs = inputs@{ sketch, ... }: {
 
 `sketch.lib.mkSystem { modules = [ ... ]; }` builds a single system instead.
 
+Keep the flake in `/persist/etc/nixos` (at installation:
+`/mnt/persist/etc/nixos`). It is bind-mounted at `/etc/nixos`; anything
+written to `/mnt/etc/nixos` directly is on the root that is rolled back at
+every boot.
+
 ## Storage
 
 ```nix

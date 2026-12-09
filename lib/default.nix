@@ -32,25 +32,32 @@ let
         // lib.optionalAttrs (system != null) { inherit system; }
       );
 
-    # nixosConfigurations from a directory: each subdirectory is one host,
-    # named after the directory, and its default.nix is the host module.
+    # nixosConfigurations from a directory: each subdirectory with a
+    # default.nix is one host, named after the directory; the default.nix is
+    # the host module.
     # The other arguments are those of mkSystem and apply to every host.
     mkHosts =
       dir: args:
-      lib.mapAttrs (
-        name: _:
-        self.mkSystem (
-          args
-          // {
-            modules = [
-              (dir + "/${name}")
-              # comin switches to nixosConfigurations.<hostName>.
-              { networking.hostName = lib.mkDefault name; }
-            ]
-            ++ (args.modules or [ ]);
-          }
+      lib.mapAttrs
+        (
+          name: _:
+          self.mkSystem (
+            args
+            // {
+              modules = [
+                (dir + "/${name}")
+                # comin switches to nixosConfigurations.<hostName>.
+                { networking.hostName = lib.mkDefault name; }
+              ]
+              ++ (args.modules or [ ]);
+            }
+          )
         )
-      ) (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir));
+        (
+          lib.filterAttrs (
+            name: type: type == "directory" && builtins.pathExists (dir + "/${name}/default.nix")
+          ) (builtins.readDir dir)
+        );
 
     # Values for `sketch.storage.vdevs`. A disk is a path under
     # /dev/disk/by-id. A list of disks names them disk0, disk1, ... in order;

@@ -211,68 +211,73 @@ in
       osConfig.services.sketch-control-panel.niri.layerRuleSetting
     ];
 
-    binds = with config.lib.niri.actions; {
-      # ---- REQUIRED: vicinae launcher on Mod+Space ----
-      "Mod+Space".action = spawn "vicinae" "vicinae://toggle";
+    # Defaults: a user rebinds a key in sketch.users.<name>.home without
+    # lib.mkForce.
+    binds = lib.mapAttrs (_: lib.mkDefault) (
+      with config.lib.niri.actions;
+      {
+        # ---- REQUIRED: vicinae launcher on Mod+Space ----
+        "Mod+Space".action = spawn "vicinae" "vicinae://toggle";
 
-      # Apps
-      "Mod+Return".action = spawn "wezterm";
-      "Mod+T".action = spawn "wezterm";
-      "Mod+Escape".action = spawn (lib.getExe dropdownTerminal);
+        # Apps
+        "Mod+Return".action = spawn "wezterm";
+        "Mod+T".action = spawn "wezterm";
+        "Mod+Escape".action = spawn (lib.getExe dropdownTerminal);
 
-      # Window management
-      "Mod+Q".action = close-window;
-      "Mod+F".action = maximize-column;
-      "Mod+Shift+F".action = fullscreen-window;
-      "Mod+W".action = toggle-column-tabbed-display;
+        # Window management
+        "Mod+Q".action = close-window;
+        "Mod+F".action = maximize-column;
+        "Mod+Shift+F".action = fullscreen-window;
+        "Mod+W".action = toggle-column-tabbed-display;
 
-      # Resize (runtime finetuning of window/column sizes)
-      "Mod+R".action = switch-preset-column-width;
-      "Mod+Shift+R".action = switch-preset-window-height;
-      "Mod+Ctrl+R".action = reset-window-height;
-      "Mod+Ctrl+F".action = expand-column-to-available-width;
-      "Mod+Minus".action = set-column-width "-10%";
-      "Mod+Equal".action = set-column-width "+10%";
-      "Mod+Shift+Minus".action = set-window-height "-10%";
-      "Mod+Shift+Equal".action = set-window-height "+10%";
+        # Resize (runtime finetuning of window/column sizes)
+        "Mod+R".action = switch-preset-column-width;
+        "Mod+Shift+R".action = switch-preset-window-height;
+        "Mod+Ctrl+R".action = reset-window-height;
+        "Mod+Ctrl+F".action = expand-column-to-available-width;
+        "Mod+Minus".action = set-column-width "-10%";
+        "Mod+Equal".action = set-column-width "+10%";
+        "Mod+Shift+Minus".action = set-window-height "-10%";
+        "Mod+Shift+Equal".action = set-window-height "+10%";
 
-      # Focus
-      "Mod+Left".action = focus-column-left;
-      "Mod+Right".action = focus-column-right;
-      "Mod+Up".action = focus-window-up;
-      "Mod+Down".action = focus-window-down;
-      "Mod+H".action = focus-column-left;
-      "Mod+L".action = focus-column-right;
-      "Mod+K".action = focus-window-up;
-      "Mod+J".action = focus-window-down;
+        # Focus
+        "Mod+Left".action = focus-column-left;
+        "Mod+Right".action = focus-column-right;
+        "Mod+Up".action = focus-window-up;
+        "Mod+Down".action = focus-window-down;
+        "Mod+H".action = focus-column-left;
+        "Mod+L".action = focus-column-right;
+        "Mod+K".action = focus-window-up;
+        "Mod+J".action = focus-window-down;
 
-      # Move
-      "Mod+Shift+Left".action = move-column-left;
-      "Mod+Shift+Right".action = move-column-right;
-      "Mod+Shift+Up".action = move-window-up;
-      "Mod+Shift+Down".action = move-window-down;
+        # Move
+        "Mod+Shift+Left".action = move-column-left;
+        "Mod+Shift+Right".action = move-column-right;
+        "Mod+Shift+Up".action = move-window-up;
+        "Mod+Shift+Down".action = move-window-down;
 
-      # Workspaces
-      "Mod+1".action = focus-workspace 1;
-      "Mod+2".action = focus-workspace 2;
-      "Mod+3".action = focus-workspace 3;
-      "Mod+4".action = focus-workspace 4;
-      "Mod+5".action = focus-workspace 5;
-      "Mod+6".action = focus-workspace 6;
-      "Mod+7".action = focus-workspace 7;
-      "Mod+8".action = focus-workspace 8;
-      "Mod+9".action = focus-workspace 9;
+        # Workspaces
+        "Mod+1".action = focus-workspace 1;
+        "Mod+2".action = focus-workspace 2;
+        "Mod+3".action = focus-workspace 3;
+        "Mod+4".action = focus-workspace 4;
+        "Mod+5".action = focus-workspace 5;
+        "Mod+6".action = focus-workspace 6;
+        "Mod+7".action = focus-workspace 7;
+        "Mod+8".action = focus-workspace 8;
+        "Mod+9".action = focus-workspace 9;
 
-      # Media / brightness keys
-      "XF86AudioRaiseVolume".action = spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+";
-      "XF86AudioLowerVolume".action = spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-";
-      "XF86AudioMute".action = spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle";
-      "XF86MonBrightnessUp".action = spawn "${brightnessStepAll}/bin/brightness-step-all" "up";
-      "XF86MonBrightnessDown".action = spawn "${brightnessStepAll}/bin/brightness-step-all" "down";
+        # Media / brightness keys
+        "XF86AudioRaiseVolume".action = spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+";
+        "XF86AudioLowerVolume".action = spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-";
+        "XF86AudioMute".action = spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle";
+        "XF86MonBrightnessUp".action = spawn "${brightnessStepAll}/bin/brightness-step-all" "up";
+        "XF86MonBrightnessDown".action = spawn "${brightnessStepAll}/bin/brightness-step-all" "down";
 
-      # Session
-      "Mod+Shift+Slash".action = show-hotkey-overlay;
-      "Mod+Shift+E".action = quit;
-    };
+        # Session
+        "Mod+Shift+Slash".action = show-hotkey-overlay;
+        "Mod+Shift+E".action = quit;
+      }
+    );
   };
 }
