@@ -4,6 +4,12 @@ An opinionated NixOS. Sketch decides the parts that make the system what it
 is; your flake decides the machine: its disks, its users, and anything else
 you want to add in plain Nix.
 
+> **No warranty.** Installing Sketch Linux erases the disks you choose, and
+> Sketch changes how your system stores, encrypts and rolls back data. It is
+> provided "AS IS", without warranty of any kind. The authors are not liable
+> for any damage, including loss of data, from using it. Keep backups that do
+> not depend on the machine. See the licenses below.
+
 **Fixed by Sketch**
 
 - Kernel: one of the kernels Sketch builds (below), with the ZFS from the
@@ -190,4 +196,28 @@ root is rolled back while `/persist` is kept.
 
 ## License
 
-MIT
+Sketch Linux is licensed under either of
+
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+
+at your option. Both disclaim all warranties and limit the liability of the
+authors (Apache-2.0 sections 7 and 8), including for loss of data.
+
+Unless you explicitly state otherwise, any contribution intentionally
+submitted for inclusion in the work by you, as defined in the Apache-2.0
+license, shall be dual licensed as above, without any additional terms or
+conditions.
+
+### Third-party files
+
+These files belong to other projects and keep their licenses:
+
+| Path | License |
+|---|---|
+| `third_party/zfs-arm64-simd/` | patches to OpenZFS: CDDL-1.0, with files under Apache-2.0 and CC0-1.0 OR Apache-2.0; see its [LICENSE.md](third_party/zfs-arm64-simd/LICENSE.md) |
+| `kernels/snapdragon-x/linux-surface-pro-11.patch` | patches to Linux from the linux-sp11 project: GPL-2.0-only |
+| `kernels/nvidia-gb10/config.nix` | the configuration of NVIDIA's Linux kernel: GPL-2.0-only |
+
+The kernels, ZFS and every other package that Sketch installs come from
+their own projects under their own licenses.

@@ -22,7 +22,7 @@
 #
 # ZFS comes from the CachyOS ZFS source for every kernel: it supports a new
 # kernel before an OpenZFS release does. On aarch64 it gets the ARM SIMD
-# patches (packages/zfs-arm64-simd).
+# patches (third_party/zfs-arm64-simd).
 #
 # The kernel is set with priority 90, so the defaults of hardware modules
 # (for example nixos-dgx-spark) do not replace it.
@@ -66,7 +66,7 @@ let
             (
               old:
               {
-                patches = (old.patches or [ ]) ++ lib.optionals isAarch64 (import ../../packages/zfs-arm64-simd);
+                patches = (old.patches or [ ]) ++ lib.optionals isAarch64 (import ../../third_party/zfs-arm64-simd);
               }
               // extra final old
             );
