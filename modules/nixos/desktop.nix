@@ -1,5 +1,6 @@
 # Desktop: niri with DankMaterialShell, the DankGreeter login screen, fcitx5
-# for Chinese input, portals, PipeWire, Bluetooth, and rootless podman.
+# for Chinese input, portals, PipeWire, Bluetooth, power profiles, and
+# rootless podman.
 { inputs }:
 { pkgs, lib, ... }:
 {
@@ -90,6 +91,12 @@
   };
 
   hardware.bluetooth.enable = true;
+
+  # Power profiles and power state over D-Bus, for the Power sheet of the
+  # control panel and for DMS, also on machines without a battery. Do not
+  # also turn on tuned or TLP.
+  services.power-profiles-daemon.enable = lib.mkDefault true;
+  services.upower.enable = lib.mkDefault true;
 
   # Rootless podman, the backend of distrobox. Images go under ~/.local/share.
   virtualisation.podman.enable = true;

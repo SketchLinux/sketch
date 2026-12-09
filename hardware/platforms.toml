@@ -26,6 +26,29 @@ match = { vendor = "ASUSTeK*", product = "ROG *" }
 services.asusd.enable = true
 services.supergfxd.enable = true
 
+# --- Thunderbolt and USB4 ---
+
+[[rule]]
+id = "usb4"
+sets = "bolt: Thunderbolt and USB4 device authorization (boltctl)"
+match = { pci_class = ["0c0340"] }
+[rule.settings]
+services.hardware.bolt.enable = true
+
+# Thunderbolt 3 controllers before USB4 have the class "other system
+# peripheral" (0880), so they are matched by their ids.
+[[rule]]
+id = "thunderbolt-3"
+sets = "bolt: Thunderbolt device authorization (boltctl)"
+match = { pci = [
+  "8086:1575", "8086:1577", # Alpine Ridge
+  "8086:15bf", "8086:15d2", "8086:15d9", # Alpine Ridge (C step, LP)
+  "8086:15e8", "8086:15eb", # Titan Ridge
+  "8086:8a0d", "8086:8a17", # Ice Lake
+] }
+[rule.settings]
+services.hardware.bolt.enable = true
+
 # --- Chassis ---
 
 [[rule]]

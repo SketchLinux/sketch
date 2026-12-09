@@ -1,6 +1,7 @@
 {
   "version": 1,
   "system": "aarch64-linux",
+  "virtualisation": "none",
   "hardware": {
     "cpu": [
       {

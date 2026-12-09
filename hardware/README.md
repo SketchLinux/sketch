@@ -35,7 +35,7 @@ keys are an error.
 | `vendor` | PCI vendor ID, in hex (`"10de"`) |
 | `devices` | PCI device IDs, in hex; any one of them |
 | `device_min`, `device_max` | the lowest and highest PCI device ID, in hex, both included |
-| `class` | prefixes of the four-digit hex class and subclass (`"03"`, `"0302"`) |
+| `class` | prefixes of the hex class, subclass and programming interface (`"03"`, `"0302"`) |
 | `compatible` | devicetree compatible strings, as globs (`"qcom,adreno*"`) |
 
 The rule for a device: when the matching rule with the highest priority is
@@ -62,6 +62,7 @@ Platform rules are free; every rule that matches applies.
 | `product` | a glob on the SMBIOS system product |
 | `chassis` | SMBIOS chassis types, in lower case as the SMBIOS specification names them (`desktop`, `laptop`, `notebook`, `tablet`, `convertible`, `detachable`) |
 | `pci` | PCI IDs as `vendor:device` in hex; any one of them present |
+| `pci_class` | prefixes of the six-digit hex class, subclass and programming interface (`"0c0340"`, a USB4 host); a device of one of them present |
 
 ## Keys that only Sketch reads
 

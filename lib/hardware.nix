@@ -44,6 +44,7 @@ let
     "product"
     "chassis"
     "pci"
+    "pci_class"
   ];
 
   # A rule with its defaults, checked. `key` is unique across the tables.
@@ -127,14 +128,19 @@ let
 
   deviceId = d: d.sysfs_bus_id or d.sysfs_id or "index ${toString d.index}";
 
-  # The PCI class and subclass, as 4 hexadecimal digits.
+  # The PCI class, subclass and programming interface, as up to 6
+  # hexadecimal digits ("0c0340" for a USB4 host).
   classOf =
     d:
     let
-      base = idValue (d.base_class or null);
-      sub = idValue (d.sub_class or null);
+      digits = id: lib.optionalString (idValue id != null) (hex 2 (idValue id));
     in
-    if base == null then "" else hex 2 base + (if sub == null then "" else hex 2 sub);
+    if idValue (d.base_class or null) == null then
+      ""
+    else if idValue (d.sub_class or null) == null then
+      digits d.base_class
+    else
+      digits d.base_class + digits d.sub_class + digits (d.pci_interface or null);
 
   # The devicetree compatible strings of a device: its `compatible`, or the
   # part of its module alias "of:N<name>T<type>C<compatible>C<compatible>...".
@@ -239,7 +245,13 @@ let
     && (m ? vendor -> globMatches m.vendor (smbios.system.manufacturer or null))
     && (m ? product -> globMatches m.product (smbios.system.product or null))
     && (m ? chassis -> lib.any (c: lib.elem c m.chassis) chassis)
-    && (m ? pci -> lib.any (id: lib.elem (lib.toLower id) pciIds) m.pci);
+    && (m ? pci -> lib.any (id: lib.elem (lib.toLower id) pciIds) m.pci)
+    && (
+      m ? pci_class
+      -> lib.any (d: lib.any (p: lib.hasPrefix (lib.toLower p) (classOf d)) m.pci_class) (
+        allDevices report
+      )
+    );
 
   # The rule for a device, as the installer chooses it: a required rule of
   # the highest priority applies always; with `nonfree` the highest non-free

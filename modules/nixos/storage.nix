@@ -326,6 +326,8 @@ in
     # Import the root pool even when the host id that last used it differs,
     # for example after a live system had it open.
     boot.zfs.forceImportRoot = true;
+    # The text above the passphrase field of the boot screen.
+    sketch.plymouth.label = lib.mkDefault "PASSPHRASE FOR ${pool}";
     # On different days, so that the disks never scrub and trim at once.
     services.zfs.autoScrub = {
       enable = true;

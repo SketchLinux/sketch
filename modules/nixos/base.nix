@@ -1,5 +1,6 @@
-# Boot loader, firmware, locale, keyboard layout, and nix-ld. The locale and
-# the boot loader settings are defaults that a host can set.
+# Boot loader, firmware and its updates, locale, keyboard layout, and
+# nix-ld. The locale and the boot loader settings are defaults that a host
+# can set.
 { config, lib, ... }:
 let
   keyboard = config.sketch.keyboard;
@@ -33,6 +34,8 @@ in
     boot.loader.efi.efiSysMountPoint = "/boot";
 
     hardware.enableRedistributableFirmware = true;
+    # Firmware updates from LVFS (fwupdmgr).
+    services.fwupd.enable = lib.mkDefault true;
 
     i18n.defaultLocale = lib.mkDefault "en_US.UTF-8";
 

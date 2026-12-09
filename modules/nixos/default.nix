@@ -12,6 +12,8 @@
     inputs.dms.nixosModules.dank-material-shell
     inputs.sketch-control-panel.nixosModules.default
     inputs.comin.nixosModules.comin
+    # The boot screen; sketch.plymouth.enable = false turns it off.
+    inputs.sketch-plymouth.nixosModules.default
 
     (import ./kernel.nix { inherit inputs; })
     (import ./hardware.nix { inherit inputs; })
