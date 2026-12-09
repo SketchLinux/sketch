@@ -10,6 +10,7 @@
 #     system (sketch.installer.system), the Sketch flake and all its inputs.
 #     The flake registry names the Sketch flake `sketch` and its nixpkgs
 #     `nixpkgs`.
+#   * nixos-facter is on the image, for the hardware report of the machine.
 { inputs }:
 {
   config,
@@ -104,7 +105,12 @@ in
     hardware.graphics.enable = true;
     fonts.enableDefaultPackages = true;
 
-    environment.systemPackages = [ inputs.disko.packages.${system}.disko ];
+    # disko formats the disks; nixos-facter writes the hardware report
+    # (facter.json) for hardware.facter.reportPath.
+    environment.systemPackages = [
+      inputs.disko.packages.${system}.disko
+      pkgs.nixos-facter
+    ];
 
     nix.settings.experimental-features = [
       "nix-command"
