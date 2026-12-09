@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "system": "x86_64-linux",
+  "virtualisation": "none",
+  "hardware": {
+    "cpu": [
+      {
+        "vendor_name": "GenuineIntel"
+      }
+    ],
+    "graphics_card": [
+      {
+        "index": 70,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "sub_class": {
+          "hex": "0000",
+          "value": 0
+        },
+        "pci_interface": {
+          "hex": "0000",
+          "value": 0
+        },
+        "vendor": {
+          "hex": "8086",
+          "value": 32902
+        },
+        "device": {
+          "hex": "a7a0",
+          "value": 42912,
+          "name": "Raptor Lake-P"
+        },
+        "sysfs_bus_id": "0000:00:02.0",
+        "sysfs_id": "/devices/pci0000:00/0000:00:02.0",
+        "driver_modules": [
+          "i915"
+        ]
+      }
+    ],
+    "usb_controller": [
+      {
+        "index": 71,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "000c",
+          "value": 12
+        },
+        "sub_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "pci_interface": {
+          "hex": "0040",
+          "value": 64
+        },
+        "vendor": {
+          "hex": "8086",
+          "value": 32902
+        },
+        "device": {
+          "hex": "a73e",
+          "value": 42814,
+          "name": "Raptor Lake-P Thunderbolt 4 NHI #0"
+        },
+        "sysfs_bus_id": "0000:00:0d.2",
+        "sysfs_id": "/devices/pci0000:00/0000:00:0d.2",
+        "driver_modules": [
+          "thunderbolt"
+        ]
+      }
+    ],
+    "pci": [
+      {
+        "index": 70,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "sub_class": {
+          "hex": "0000",
+          "value": 0
+        },
+        "pci_interface": {
+          "hex": "0000",
+          "value": 0
+        },
+        "vendor": {
+          "hex": "8086",
+          "value": 32902
+        },
+        "device": {
+          "hex": "a7a0",
+          "value": 42912,
+          "name": "Raptor Lake-P"
+        },
+        "sysfs_bus_id": "0000:00:02.0",
+        "sysfs_id": "/devices/pci0000:00/0000:00:02.0",
+        "driver_modules": [
+          "i915"
+        ]
+      },
+      {
+        "index": 71,
+        "bus_type": {
+          "hex": "0004",
+          "value": 4,
+          "name": "PCI"
+        },
+        "base_class": {
+          "hex": "000c",
+          "value": 12
+        },
+        "sub_class": {
+          "hex": "0003",
+          "value": 3
+        },
+        "pci_interface": {
+          "hex": "0040",
+          "value": 64
+        },
+        "vendor": {
+          "hex": "8086",
+          "value": 32902
+        },
+        "device": {
+          "hex": "a73e",
+          "value": 42814,
+          "name": "Raptor Lake-P Thunderbolt 4 NHI #0"
+        },
+        "sysfs_bus_id": "0000:00:0d.2",
+        "sysfs_id": "/devices/pci0000:00/0000:00:0d.2",
+        "driver_modules": [
+          "thunderbolt"
+        ]
+      }
+    ]
+  },
+  "smbios": {
+    "system": {
+      "manufacturer": "Example Corp",
+      "product": "Example Laptop 13",
+      "version": ""
+    },
+    "board": {
+      "manufacturer": "Example Corp",
+      "product": "Example Board",
+      "version": ""
+    },
+    "chassis": [
+      {
+        "chassis_type": {
+          "hex": "000a",
+          "value": 10
+        }
+      }
+    ]
+  }
+}
