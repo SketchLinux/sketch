@@ -1,0 +1,398 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MorganaFuture <103630661+MorganaFuture@users.noreply.github.com>
+Date: Sat, 4 Jul 2026 16:09:56 +0300
+Subject: [PATCH] icp: add ARMv8 PMULL GHASH implementation
+
+With hardware AES alone the GCM data path on aarch64 is still
+dominated by the generic bit-by-bit GHASH multiply, so encryption
+remains slow (this matches the measurements posted in #12171: an
+accelerated AES with a generic GHASH shows little overall gain).
+
+Add a "pmull" gcm_impl backed by the ARMv8 PMULL/PMULL2 carry-less
+multiply instructions. The assembly is generated from OpenSSL 4.0.1
+crypto/modes/asm/ghashv8-armx.pl (linux64 flavour), written by Andy
+Polyakov for the OpenSSL project and dual licensed under the
+Apache-2.0 and CRYPTOGAMS licenses. Only gcm_gmult_v8() is kept,
+its body unmodified; the unused gcm_init_v8(), gcm_ghash_v8() and
+gcm_ghash_v8_4x() functions are removed, as c8a72a27e recently did
+for unused functions in the x86 GCM assembly, and the required
+parts of arm_arch.h are inlined.
+
+The gcm_impl mul interface is stateless, while gcm_gmult_v8() works
+on two Htable entries precomputed by OpenSSL's gcm_init_v8(): the
+hash key H shifted up by one bit modulo the GHASH polynomial
+("twisted H"), and the xor of its halves for the Karatsuba
+multiplication. Both are plain shift/xor expressions, so the glue
+computes them in C on each call; the ten Htable entries for
+H^2..H^8, which only the removed bulk functions would read, are
+never derived. Porting OpenSSL's stitched aes-gcm-armv8_64 code to
+process whole chunks per kfpu section like the x86 AVX path does,
+with the Htable cached in the GCM context, is left for follow-up
+work (see the discussion in PR #16601).
+
+Like the existing SHA2 and BLAKE3 SIMD code, the accelerated path
+is gated by kfpu_allowed(). On Linux 6.2 and newer,
+kernel_neon_begin()/kernel_neon_end() are GPL-only exports (see
+issue #14555), so kfpu_allowed() is 0 and the kernel module keeps
+using the generic C implementation until CDDL-compatible FPU
+save/restore for aarch64 is added; PR #16601 proposes that as a
+separate prerequisite and it is not attempted here. Userland
+(libicp) and kernels that still export kernel_neon_*() to
+CDDL-licensed modules do get the accelerated path.
+
+Since the kernel module cannot be built on this machine, the port
+was verified in userland on Apple Silicon, which implements the
+same instructions, using the Mach-O flavour of the same perlasm
+output: the C-computed twisted H matches the Htable entries written
+by OpenSSL's unmodified gcm_init_v8() bit for bit, and the glue as
+committed matches the ICP's gcm_generic_mul() for a million random
+and edge-case inputs, including in-place operation. In the same
+harness one serialized mul takes 23 ns versus 320 ns for the
+generic C multiply (~14x; deriving the full Htable per call instead
+took 58-68 ns). An earlier revision of the glue that derived the
+full Htable per call - same mul results as the committed one across
+the corpus above - was also validated in a replica of the ICP GCM
+flow against OpenSSL libcrypto EVP AES-GCM ciphertexts and tags for
+5000 random cases across all key sizes, 12-byte and non-12-byte
+IVs, and varied AAD/plaintext lengths. The committed ELF flavour
+additionally assembles cleanly with
+clang -target aarch64-unknown-linux-gnu, with and without
+-mbranch-protection=standard, and carries the .note.GNU-stack
+section that binutils 2.44+ warns about when it is missing.
+
+Signed-off-by: MorganaFuture <103630661+MorganaFuture@users.noreply.github.com>
+Closes #12171
+---
+ lib/libicp/Makefile.am                      |   2 +
+ module/Kbuild.in                            |   2 +
+ module/icp/algs/modes/gcm.c                 |   9 ++
+ module/icp/algs/modes/gcm_pmull.c           |  98 ++++++++++++++
+ module/icp/asm-aarch64/modes/ghashv8-armx.S | 136 ++++++++++++++++++++
+ module/icp/include/modes/gcm_impl.h         |   3 +
+ 6 files changed, 250 insertions(+)
+ create mode 100644 module/icp/algs/modes/gcm_pmull.c
+ create mode 100644 module/icp/asm-aarch64/modes/ghashv8-armx.S
+
+diff --git a/lib/libicp/Makefile.am b/lib/libicp/Makefile.am
+index fbc4c6655..69a5f9853 100644
+--- a/lib/libicp/Makefile.am
++++ b/lib/libicp/Makefile.am
+@@ -22,6 +22,7 @@ nodist_libicp_la_SOURCES = \
+ 	module/icp/algs/modes/modes.c \
+ 	module/icp/algs/modes/gcm_generic.c \
+ 	module/icp/algs/modes/gcm_pclmulqdq.c \
++	module/icp/algs/modes/gcm_pmull.c \
+ 	module/icp/algs/modes/gcm.c \
+ 	module/icp/algs/modes/ccm.c \
+ 	module/icp/algs/sha2/sha2_generic.c \
+@@ -45,6 +46,7 @@ nodist_libicp_la_SOURCES += \
+ 	module/icp/asm-aarch64/aes/aesv8-armx.S \
+ 	module/icp/asm-aarch64/blake3/b3_aarch64_sse2.S \
+ 	module/icp/asm-aarch64/blake3/b3_aarch64_sse41.S \
++	module/icp/asm-aarch64/modes/ghashv8-armx.S \
+ 	module/icp/asm-aarch64/sha2/sha256-armv8.S \
+ 	module/icp/asm-aarch64/sha2/sha512-armv8.S
+ endif
+diff --git a/module/Kbuild.in b/module/Kbuild.in
+index fd2828478..0317d41f9 100644
+--- a/module/Kbuild.in
++++ b/module/Kbuild.in
+@@ -164,9 +164,11 @@ ICP_OBJS_ARM := \
+ 
+ ICP_OBJS_ARM64 := \
+ 	algs/aes/aes_impl_armv8.o \
++	algs/modes/gcm_pmull.o \
+ 	asm-aarch64/aes/aesv8-armx.o \
+ 	asm-aarch64/blake3/b3_aarch64_sse2.o \
+ 	asm-aarch64/blake3/b3_aarch64_sse41.o \
++	asm-aarch64/modes/ghashv8-armx.o \
+ 	asm-aarch64/sha2/sha256-armv8.o \
+ 	asm-aarch64/sha2/sha512-armv8.o
+ 
+diff --git a/module/icp/algs/modes/gcm.c b/module/icp/algs/modes/gcm.c
+index ab2c5a49f..4bd7ebc45 100644
+--- a/module/icp/algs/modes/gcm.c
++++ b/module/icp/algs/modes/gcm.c
+@@ -717,6 +717,9 @@ static const gcm_impl_ops_t *gcm_all_impl[] = {
+ #if defined(__x86_64) && defined(HAVE_PCLMULQDQ)
+ 	&gcm_pclmulqdq_impl,
+ #endif
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++	&gcm_pmull_impl,
++#endif
+ };
+ 
+ /* Indicate that benchmark has been completed */
+@@ -806,6 +809,12 @@ gcm_impl_init(void)
+ 		memcpy(&gcm_fastest_impl, &gcm_pclmulqdq_impl,
+ 		    sizeof (gcm_fastest_impl));
+ 	} else
++#endif
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++	if (gcm_pmull_impl.is_supported()) {
++		memcpy(&gcm_fastest_impl, &gcm_pmull_impl,
++		    sizeof (gcm_fastest_impl));
++	} else
+ #endif
+ 	{
+ 		memcpy(&gcm_fastest_impl, &gcm_generic_impl,
+diff --git a/module/icp/algs/modes/gcm_pmull.c b/module/icp/algs/modes/gcm_pmull.c
+new file mode 100644
+index 000000000..c3aa35ad8
+--- /dev/null
++++ b/module/icp/algs/modes/gcm_pmull.c
+@@ -0,0 +1,98 @@
++// SPDX-License-Identifier: CDDL-1.0
++/*
++ * CDDL HEADER START
++ *
++ * The contents of this file are subject to the terms of the
++ * Common Development and Distribution License (the "License").
++ * You may not use this file except in compliance with the License.
++ *
++ * You can obtain a copy of the license at usr/src/OPENSOLARIS.LICENSE
++ * or https://opensource.org/licenses/CDDL-1.0.
++ * See the License for the specific language governing permissions
++ * and limitations under the License.
++ *
++ * When distributing Covered Code, include this CDDL HEADER in each
++ * file and include the License file at usr/src/OPENSOLARIS.LICENSE.
++ * If applicable, add the following below this CDDL HEADER, with the
++ * fields enclosed by brackets "[]" replaced with your own identifying
++ * information: Portions Copyright [yyyy] [name of copyright owner]
++ *
++ * CDDL HEADER END
++ */
++/*
++ * Copyright (c) 2003, 2010, Oracle and/or its affiliates. All rights reserved.
++ */
++
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++
++#include <sys/byteorder.h>
++#include <sys/simd.h>
++#include <sys/types.h>
++#include <sys/asm_linkage.h>
++
++/*
++ * This function is used to execute the ARMv8 PMULL based assembly
++ * method, see asm-aarch64/modes/ghashv8-armx.S.
++ */
++extern void ASMABI gcm_gmult_v8(uint64_t Xi[2], const uint64_t *Htable);
++
++#include <modes/gcm_impl.h>
++
++/*
++ * gcm_gmult_v8() reads two 128-bit Htable entries: the "twisted" hash
++ * key H and the Karatsuba pre-processed mid-term (H.lo ^ H.hi).
++ */
++#define	GCM_V8_HTABLE_SIZE	(2 * 2)
++
++/*
++ * Perform a carry-less multiplication (that is, use XOR instead of the
++ * multiply operator) on *x_in and *y and place the result in *res.
++ *
++ * Byte swap the input (*x_in and *y) and the output (*res).
++ *
++ * Note: x_in, y, and res all point to 16-byte numbers (an array of two
++ * 64-bit integers).
++ *
++ * The mul operation of gcm_impl_ops_t is stateless, while the OpenSSL
++ * assembly works on a table of pre-computed powers of the hash key H.
++ * Of that table, gcm_gmult_v8() only reads the two entries derived in
++ * the prologue of OpenSSL's gcm_init_v8(): H shifted left by one bit
++ * modulo the GHASH polynomial ("twisted H") and the xor of its halves.
++ * Both are cheap scalar bit operations, so compute them here on every
++ * call instead of deriving the full table of powers of H.
++ */
++static void
++gcm_pmull_mul(uint64_t *x_in, uint64_t *y, uint64_t *res)
++{
++	uint64_t Htable[GCM_V8_HTABLE_SIZE];
++	uint64_t hi = ntohll(y[0]);
++	uint64_t lo = ntohll(y[1]);
++	uint64_t carry = hi >> 63;
++
++	Htable[0] = (lo << 1) ^ carry;
++	Htable[1] = ((hi << 1) | (lo >> 63)) ^
++	    ((0ULL - carry) & 0xc200000000000000ULL);
++	Htable[2] = Htable[0] ^ Htable[1];
++	Htable[3] = 0;
++
++	res[0] = x_in[0];
++	res[1] = x_in[1];
++
++	kfpu_begin();
++	gcm_gmult_v8(res, Htable);
++	kfpu_end();
++}
++
++static boolean_t
++gcm_pmull_will_work(void)
++{
++	return (kfpu_allowed() && zfs_pmull_available());
++}
++
++const gcm_impl_ops_t gcm_pmull_impl = {
++	.mul = &gcm_pmull_mul,
++	.is_supported = &gcm_pmull_will_work,
++	.name = "pmull"
++};
++
++#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL) */
+diff --git a/module/icp/asm-aarch64/modes/ghashv8-armx.S b/module/icp/asm-aarch64/modes/ghashv8-armx.S
+new file mode 100644
+index 000000000..445855292
+--- /dev/null
++++ b/module/icp/asm-aarch64/modes/ghashv8-armx.S
+@@ -0,0 +1,136 @@
++// SPDX-License-Identifier: Apache-2.0
++/*
++ * Copyright 2014-2025 The OpenSSL Project Authors. All Rights Reserved.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     https://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++/*
++ * Generated from OpenSSL 4.0.1 crypto/modes/asm/ghashv8-armx.pl, which
++ * was written by Andy Polyakov <appro@openssl.org> for the OpenSSL
++ * project. The original module is dual licensed under OpenSSL and
++ * CRYPTOGAMS licenses, see https://github.com/dot-asm/cryptogams/ for
++ * details.
++ *
++ * Modified for use in OpenZFS:
++ * - the required parts of OpenSSL's crypto/arm_arch.h are inlined
++ * - the unused gcm_init_v8(), gcm_ghash_v8() and gcm_ghash_v8_4x()
++ *   functions are removed; the body of gcm_gmult_v8() is unmodified
++ *
++ * gcm_gmult_v8() treats Xi as a byte string in the standard GHASH
++ * (big-endian) representation. The Htable argument holds the
++ * pre-computed "twisted" hash key H and its Karatsuba mid-term, see
++ * algs/modes/gcm_pmull.c for how they are derived.
++ */
++
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++
++/* Inlined from OpenSSL's crypto/arm_arch.h: */
++#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT == 1
++#define GNU_PROPERTY_AARCH64_BTI (1 << 0) /* Has Branch Target Identification */
++#define AARCH64_VALID_CALL_TARGET hint #34 /* BTI 'c' */
++#else
++#define GNU_PROPERTY_AARCH64_BTI 0 /* No Branch Target Identification */
++#define AARCH64_VALID_CALL_TARGET
++#endif
++
++#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1) == 1 /* Signed with A-key */
++#define GNU_PROPERTY_AARCH64_POINTER_AUTH \
++    (1 << 1) /* Has Pointer Authentication */
++#define AARCH64_SIGN_LINK_REGISTER hint #25 /* PACIASP */
++#define AARCH64_VALIDATE_LINK_REGISTER hint #29 /* AUTIASP */
++#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2) == 2 /* Signed with B-key */
++#define GNU_PROPERTY_AARCH64_POINTER_AUTH \
++    (1 << 1) /* Has Pointer Authentication */
++#define AARCH64_SIGN_LINK_REGISTER hint #27 /* PACIBSP */
++#define AARCH64_VALIDATE_LINK_REGISTER hint #31 /* AUTIBSP */
++#else
++#define GNU_PROPERTY_AARCH64_POINTER_AUTH 0 /* No Pointer Authentication */
++#if GNU_PROPERTY_AARCH64_BTI != 0
++#define AARCH64_SIGN_LINK_REGISTER AARCH64_VALID_CALL_TARGET
++#else
++#define AARCH64_SIGN_LINK_REGISTER
++#endif
++#define AARCH64_VALIDATE_LINK_REGISTER
++#endif
++
++#if GNU_PROPERTY_AARCH64_POINTER_AUTH != 0 || GNU_PROPERTY_AARCH64_BTI != 0
++.pushsection .note.gnu.property, "a";
++.balign 8;
++.long 4;
++.long 0x10;
++.long 0x5;
++.asciz "GNU";
++.long 0xc0000000; /* GNU_PROPERTY_AARCH64_FEATURE_1_AND */
++.long 4;
++.long(GNU_PROPERTY_AARCH64_POINTER_AUTH | GNU_PROPERTY_AARCH64_BTI);
++.long 0;
++.popsection;
++#endif
++/* End of arm_arch.h */
++
++.arch	armv8-a+crypto
++.text
++.globl	gcm_gmult_v8
++.type	gcm_gmult_v8,%function
++.align	4
++gcm_gmult_v8:
++	AARCH64_VALID_CALL_TARGET
++	ld1	{v17.2d},[x0]		//load Xi
++	movi	v19.16b,#0xe1
++	ld1	{v20.2d,v21.2d},[x1]	//load twisted H, ...
++	shl	v19.2d,v19.2d,#57
++#ifndef __AARCH64EB__
++	rev64	v17.16b,v17.16b
++#endif
++	ext	v3.16b,v17.16b,v17.16b,#8
++
++	pmull	v0.1q,v20.1d,v3.1d		//H.lo·Xi.lo
++	eor	v17.16b,v17.16b,v3.16b		//Karatsuba pre-processing
++	pmull2	v2.1q,v20.2d,v3.2d		//H.hi·Xi.hi
++	pmull	v1.1q,v21.1d,v17.1d		//(H.lo+H.hi)·(Xi.lo+Xi.hi)
++
++	ext	v17.16b,v0.16b,v2.16b,#8		//Karatsuba post-processing
++	eor	v18.16b,v0.16b,v2.16b
++	eor	v1.16b,v1.16b,v17.16b
++	eor	v1.16b,v1.16b,v18.16b
++	pmull	v18.1q,v0.1d,v19.1d		//1st phase of reduction
++
++	ins	v2.d[0],v1.d[1]
++	ins	v1.d[1],v0.d[0]
++	eor	v0.16b,v1.16b,v18.16b
++
++	ext	v18.16b,v0.16b,v0.16b,#8		//2nd phase of reduction
++	pmull	v0.1q,v0.1d,v19.1d
++	eor	v18.16b,v18.16b,v2.16b
++	eor	v0.16b,v0.16b,v18.16b
++
++#ifndef __AARCH64EB__
++	rev64	v0.16b,v0.16b
++#endif
++	ext	v0.16b,v0.16b,v0.16b,#8
++	st1	{v0.2d},[x0]		//write out Xi
++
++	ret
++.size	gcm_gmult_v8,.-gcm_gmult_v8
++.section	.rodata
++.byte	71,72,65,83,72,32,102,111,114,32,65,82,77,118,56,44,32,67,82,89,80,84,79,71,65,77,83,32,98,121,32,60,104,116,116,112,115,58,47,47,103,105,116,104,117,98,46,99,111,109,47,100,111,116,45,97,115,109,62,0
++.align	2
++.align	2
++
++/* Mark the stack non-executable. */
++#ifdef __ELF__
++.section .note.GNU-stack,"",%progbits
++#endif
++
++#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL) */
+diff --git a/module/icp/include/modes/gcm_impl.h b/module/icp/include/modes/gcm_impl.h
+index 238a4e27f..2604d96ef 100644
+--- a/module/icp/include/modes/gcm_impl.h
++++ b/module/icp/include/modes/gcm_impl.h
+@@ -58,6 +58,9 @@ extern const gcm_impl_ops_t gcm_generic_impl;
+ #if defined(__x86_64) && defined(HAVE_PCLMULQDQ)
+ extern const gcm_impl_ops_t gcm_pclmulqdq_impl;
+ #endif
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++extern const gcm_impl_ops_t gcm_pmull_impl;
++#endif
+ 
+ /*
+  * Initializes fastest implementation

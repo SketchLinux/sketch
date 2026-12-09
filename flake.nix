@@ -1,0 +1,86 @@
+{
+  description = "Sketch Linux: an opinionated NixOS on ZFS with an ephemeral root, niri, and the Sketch Control Panel";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # Module-only flake: it has no nixpkgs input.
+    impermanence.url = "github:nix-community/impermanence";
+
+    # CachyOS kernels and the ZFS that matches them. Its nixpkgs is not
+    # overridden, so that the kernels come from its binary cache.
+    nix-cachyos-kernel.url = "github:xddxdd/nix-cachyos-kernel/release";
+
+    # niri. Its nixpkgs is not overridden, so that niri comes from niri.cachix.org.
+    # The epireyn fork is maintained; the sodiboo flake is not.
+    niri.url = "github:epireyn/niri-flake";
+
+    dms = {
+      url = "github:AvengeMedia/DankMaterialShell/stable";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # The overlay builds against this nixpkgs, so that the launcher loads the
+    # graphics driver of the system.
+    vicinae.url = "github:vicinaehq/vicinae";
+
+    # GitOps: the machine pulls its configuration repository and switches to it.
+    comin = {
+      url = "github:nlewo/comin";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    sketch-control-panel = {
+      url = "github:SketchLinux/sketch-control-panel";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs =
+    inputs@{ self, nixpkgs, ... }:
+    let
+      lib = import ./lib { inherit inputs; };
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      forAllSystems = nixpkgs.lib.genAttrs systems;
+    in
+    {
+      inherit lib;
+
+      # Everything that makes a Sketch system. lib.mkSystem imports it.
+      nixosModules.default = import ./modules/nixos { inherit inputs; };
+
+      templates.default = {
+        path = ./templates/default;
+        description = "A Sketch Linux host";
+        welcomeText = ''
+          Edit hosts/example/default.nix: the host name, the host id, the disks
+          and the users. Then put the output of
+            nixos-generate-config --no-filesystems --show-hardware-config
+          into hosts/example/hardware.nix.
+        '';
+      };
+
+      checks = forAllSystems (
+        system:
+        import ./checks {
+          inherit self system;
+          pkgs = nixpkgs.legacyPackages.${system};
+        }
+      );
+
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
+    };
+}

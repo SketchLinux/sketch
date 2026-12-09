@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Schrodinger ZHU Yifan <20108837+SchrodingerZhu@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 11:00:45 -0500
+Subject: [PATCH] crypto_test: add the ARMv8 AES and GCM implementations
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ tests/zfs-tests/cmd/crypto_test.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/tests/zfs-tests/cmd/crypto_test.c b/tests/zfs-tests/cmd/crypto_test.c
+index c8d8622c7..903d2e589 100644
+--- a/tests/zfs-tests/cmd/crypto_test.c
++++ b/tests/zfs-tests/cmd/crypto_test.c
+@@ -518,6 +518,7 @@ static const char *aes_impl[] = {
+ 	"generic",
+ 	"x86_64",
+ 	"aesni",
++	"armv8-ce",
+ };
+ 
+ static const char *aes_gcm_impl[][2] = {
+@@ -531,6 +532,9 @@ static const char *aes_gcm_impl[][2] = {
+ 	{ "aesni",   "avx" },
+ 	{ "x86_64",  "avx2" },
+ 	{ "aesni",   "avx2" },
++	{ "armv8-ce", "generic" },
++	{ "generic", "pmull" },
++	{ "armv8-ce", "pmull" },
+ };
+ 
+ /* signature of function to call after setting implementation params */

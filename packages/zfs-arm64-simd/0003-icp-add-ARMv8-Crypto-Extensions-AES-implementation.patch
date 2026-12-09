@@ -1,0 +1,647 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MorganaFuture <103630661+MorganaFuture@users.noreply.github.com>
+Date: Sat, 4 Jul 2026 16:09:17 +0300
+Subject: [PATCH] icp: add ARMv8 Crypto Extensions AES implementation
+
+The ICP has hardware accelerated AES only for x86 (AES-NI), so
+aarch64 systems always run the generic C implementation. This is a
+large part of why native encryption is several times slower than
+LUKS on aarch64 hardware that has the Crypto Extensions (#12171).
+
+Add an "armv8-ce" AES implementation backed by the AESE/AESD
+instructions. The assembly is generated from OpenSSL 4.0.1
+crypto/aes/asm/aesv8-armx.pl (linux64 flavour), written by Andy
+Polyakov for the OpenSSL project and dual licensed under the
+Apache-2.0 and CRYPTOGAMS licenses, taking the same approach as the
+in-tree x86 AES-NI port and the aarch64 SHA2 port. The interface
+modifications for the ICP mirror what was done for AES-NI: the round
+count is kept in the aes_key_t rather than stored at the end of each
+key schedule (aes_key_t has no room for it there), and it is passed
+to aes_v8_encrypt()/aes_v8_decrypt() as an argument. The
+implementation registers with the existing aes_impl framework, is
+selectable via icp_aes_impl, and is used only when runtime detection
+reports the AES extension and kernel SIMD is allowed.
+
+Like the existing SHA2 and BLAKE3 SIMD code, the accelerated path
+is gated by kfpu_allowed(). On Linux 6.2 and newer,
+kernel_neon_begin()/kernel_neon_end() are GPL-only exports (see
+issue #14555), so kfpu_allowed() is 0 and the kernel module keeps
+using the generic C implementation until CDDL-compatible FPU
+save/restore for aarch64 is added; PR #16601 proposes that as a
+separate prerequisite and it is not attempted here. Userland
+(libicp) and kernels that still export kernel_neon_*() to
+CDDL-licensed modules do get the accelerated path.
+
+Since the kernel module cannot be built on this machine, the port
+was verified in userland on Apple Silicon, which implements the same
+instructions: the Mach-O flavour of the same perlasm output, with
+the identical ICP modifications applied, matches OpenSSL libcrypto
+EVP AES-128/192/256-ECB block encryption and decrypts back to the
+plaintext for 10000 random keys and blocks. The committed ELF
+flavour additionally assembles cleanly with
+clang -target aarch64-unknown-linux-gnu, with and without
+-mbranch-protection=standard, and carries the .note.GNU-stack
+section that binutils 2.44+ warns about when it is missing.
+
+Signed-off-by: MorganaFuture <103630661+MorganaFuture@users.noreply.github.com>
+Closes #12171
+---
+ lib/libicp/Makefile.am                  |   2 +
+ module/Kbuild.in                        |   2 +
+ module/icp/algs/aes/aes_impl.c          |  11 +
+ module/icp/algs/aes/aes_impl_armv8.c    | 129 ++++++++
+ module/icp/asm-aarch64/aes/aesv8-armx.S | 372 ++++++++++++++++++++++++
+ module/icp/include/aes/aes_impl.h       |   3 +
+ 6 files changed, 519 insertions(+)
+ create mode 100644 module/icp/algs/aes/aes_impl_armv8.c
+ create mode 100644 module/icp/asm-aarch64/aes/aesv8-armx.S
+
+diff --git a/lib/libicp/Makefile.am b/lib/libicp/Makefile.am
+index 10c791ba2..fbc4c6655 100644
+--- a/lib/libicp/Makefile.am
++++ b/lib/libicp/Makefile.am
+@@ -10,6 +10,7 @@ nodist_libicp_la_SOURCES = \
+ 	module/icp/api/kcf_cipher.c \
+ 	module/icp/api/kcf_mac.c \
+ 	module/icp/algs/aes/aes_impl_aesni.c \
++	module/icp/algs/aes/aes_impl_armv8.c \
+ 	module/icp/algs/aes/aes_impl_generic.c \
+ 	module/icp/algs/aes/aes_impl_x86-64.c \
+ 	module/icp/algs/aes/aes_impl.c \
+@@ -41,6 +42,7 @@ nodist_libicp_la_SOURCES = \
+ 
+ if TARGET_CPU_AARCH64
+ nodist_libicp_la_SOURCES += \
++	module/icp/asm-aarch64/aes/aesv8-armx.S \
+ 	module/icp/asm-aarch64/blake3/b3_aarch64_sse2.S \
+ 	module/icp/asm-aarch64/blake3/b3_aarch64_sse41.S \
+ 	module/icp/asm-aarch64/sha2/sha256-armv8.S \
+diff --git a/module/Kbuild.in b/module/Kbuild.in
+index a16dcb732..fd2828478 100644
+--- a/module/Kbuild.in
++++ b/module/Kbuild.in
+@@ -163,6 +163,8 @@ ICP_OBJS_ARM := \
+ 	asm-arm/sha2/sha512-armv7.o
+ 
+ ICP_OBJS_ARM64 := \
++	algs/aes/aes_impl_armv8.o \
++	asm-aarch64/aes/aesv8-armx.o \
+ 	asm-aarch64/blake3/b3_aarch64_sse2.o \
+ 	asm-aarch64/blake3/b3_aarch64_sse41.o \
+ 	asm-aarch64/sha2/sha256-armv8.o \
+diff --git a/module/icp/algs/aes/aes_impl.c b/module/icp/algs/aes/aes_impl.c
+index b652c8c72..bfacdc308 100644
+--- a/module/icp/algs/aes/aes_impl.c
++++ b/module/icp/algs/aes/aes_impl.c
+@@ -234,6 +234,9 @@ static const aes_impl_ops_t *aes_all_impl[] = {
+ #if defined(__x86_64) && defined(HAVE_AES)
+ 	&aes_aesni_impl,
+ #endif
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++	&aes_armv8_impl,
++#endif
+ };
+ 
+ /* Indicate that benchmark has been completed */
+@@ -325,6 +328,14 @@ aes_impl_init(void)
+ 		memcpy(&aes_fastest_impl, &aes_x86_64_impl,
+ 		    sizeof (aes_fastest_impl));
+ 	}
++#elif defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++	if (aes_armv8_impl.is_supported()) {
++		memcpy(&aes_fastest_impl, &aes_armv8_impl,
++		    sizeof (aes_fastest_impl));
++	} else {
++		memcpy(&aes_fastest_impl, &aes_generic_impl,
++		    sizeof (aes_fastest_impl));
++	}
+ #else
+ 	memcpy(&aes_fastest_impl, &aes_generic_impl,
+ 	    sizeof (aes_fastest_impl));
+diff --git a/module/icp/algs/aes/aes_impl_armv8.c b/module/icp/algs/aes/aes_impl_armv8.c
+new file mode 100644
+index 000000000..9d34066b2
+--- /dev/null
++++ b/module/icp/algs/aes/aes_impl_armv8.c
+@@ -0,0 +1,129 @@
++// SPDX-License-Identifier: CDDL-1.0
++/*
++ * CDDL HEADER START
++ *
++ * The contents of this file are subject to the terms of the
++ * Common Development and Distribution License (the "License").
++ * You may not use this file except in compliance with the License.
++ *
++ * You can obtain a copy of the license at usr/src/OPENSOLARIS.LICENSE
++ * or https://opensource.org/licenses/CDDL-1.0.
++ * See the License for the specific language governing permissions
++ * and limitations under the License.
++ *
++ * When distributing Covered Code, include this CDDL HEADER in each
++ * file and include the License file at usr/src/OPENSOLARIS.LICENSE.
++ * If applicable, add the following below this CDDL HEADER, with the
++ * fields enclosed by brackets "[]" replaced with your own identifying
++ * information: Portions Copyright [yyyy] [name of copyright owner]
++ *
++ * CDDL HEADER END
++ */
++/*
++ * Copyright (c) 2003, 2010, Oracle and/or its affiliates. All rights reserved.
++ */
++
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++
++#include <sys/simd.h>
++#include <sys/types.h>
++#include <sys/asm_linkage.h>
++
++/*
++ * These functions are used to execute the ARMv8 Crypto Extensions AES
++ * instructions, see asm-aarch64/aes/aesv8-armx.S.
++ */
++extern ASMABI int aes_v8_set_encrypt_key(const uint32_t cipherKey[],
++	int keyBits, uint32_t rk[]);
++extern ASMABI int aes_v8_set_decrypt_key(const uint32_t cipherKey[],
++	int keyBits, uint32_t rk[]);
++extern ASMABI void aes_v8_encrypt(const uint32_t pt[4], uint32_t ct[4],
++	const uint32_t rk[], int Nr);
++extern ASMABI void aes_v8_decrypt(const uint32_t ct[4], uint32_t pt[4],
++	const uint32_t rk[], int Nr);
++
++
++#include <aes/aes_impl.h>
++
++/*
++ * Expand the 32-bit AES cipher key array into the encryption and decryption
++ * key schedules.
++ *
++ * Parameters:
++ * key		AES key schedule to be initialized
++ * keyarr32	User key
++ * keyBits	AES key size (128, 192, or 256 bits)
++ */
++static void
++aes_armv8_generate(aes_key_t *key, const uint32_t *keyarr32, int keybits)
++{
++	kfpu_begin();
++	(void) aes_v8_set_encrypt_key(keyarr32, keybits,
++	    &(key->encr_ks.ks32[0]));
++	(void) aes_v8_set_decrypt_key(keyarr32, keybits,
++	    &(key->decr_ks.ks32[0]));
++	kfpu_end();
++}
++
++/*
++ * Encrypt one block of data. The block is assumed to be an array
++ * of four uint32_t values, so copy for alignment (and byte-order
++ * reversal for little endian systems might be necessary on the
++ * input and output byte streams.
++ * The size of the key schedule depends on the number of rounds
++ * (which can be computed from the size of the key), i.e. 4*(Nr + 1).
++ *
++ * Parameters:
++ * rk		Key schedule, of aes_ks_t (60 32-bit integers)
++ * Nr		Number of rounds
++ * pt		Input block (plain text)
++ * ct		Output block (crypto text).  Can overlap with pt
++ */
++static void
++aes_armv8_encrypt(const uint32_t rk[], int Nr, const uint32_t pt[4],
++    uint32_t ct[4])
++{
++	kfpu_begin();
++	aes_v8_encrypt(pt, ct, rk, Nr);
++	kfpu_end();
++}
++
++/*
++ * Decrypt one block of data. The block is assumed to be an array
++ * of four uint32_t values, so copy for alignment (and byte-order
++ * reversal for little endian systems might be necessary on the
++ * input and output byte streams.
++ * The size of the key schedule depends on the number of rounds
++ * (which can be computed from the size of the key), i.e. 4*(Nr + 1).
++ *
++ * Parameters:
++ * rk		Key schedule, of aes_ks_t (60 32-bit integers)
++ * Nr		Number of rounds
++ * ct		Input block (crypto text)
++ * pt		Output block (plain text). Can overlap with pt
++ */
++static void
++aes_armv8_decrypt(const uint32_t rk[], int Nr, const uint32_t ct[4],
++    uint32_t pt[4])
++{
++	kfpu_begin();
++	aes_v8_decrypt(ct, pt, rk, Nr);
++	kfpu_end();
++}
++
++static boolean_t
++aes_armv8_will_work(void)
++{
++	return (kfpu_allowed() && zfs_aes_available());
++}
++
++const aes_impl_ops_t aes_armv8_impl = {
++	.generate = &aes_armv8_generate,
++	.encrypt = &aes_armv8_encrypt,
++	.decrypt = &aes_armv8_decrypt,
++	.is_supported = &aes_armv8_will_work,
++	.needs_byteswap = B_FALSE,
++	.name = "armv8-ce"
++};
++
++#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) */
+diff --git a/module/icp/asm-aarch64/aes/aesv8-armx.S b/module/icp/asm-aarch64/aes/aesv8-armx.S
+new file mode 100644
+index 000000000..1de5ebff5
+--- /dev/null
++++ b/module/icp/asm-aarch64/aes/aesv8-armx.S
+@@ -0,0 +1,372 @@
++// SPDX-License-Identifier: Apache-2.0
++/*
++ * Copyright 2014-2025 The OpenSSL Project Authors. All Rights Reserved.
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     https://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++/*
++ * Generated from OpenSSL 4.0.1 crypto/aes/asm/aesv8-armx.pl, which was
++ * written by Andy Polyakov <appro@openssl.org> for the OpenSSL project.
++ * The original module is dual licensed under OpenSSL and CRYPTOGAMS
++ * licenses, see https://github.com/dot-asm/cryptogams/ for details.
++ *
++ * Modified for use in OpenZFS:
++ * - only the functions used by the ICP are kept: aes_v8_set_encrypt_key,
++ *   aes_v8_set_decrypt_key, aes_v8_encrypt and aes_v8_decrypt
++ * - aes_v8_set_encrypt_key() does not store the number of rounds at the
++ *   end of the key schedule, since the ICP aes_key_t keeps the rounds
++ *   in a separate field shared by both key schedules
++ * - aes_v8_encrypt() and aes_v8_decrypt() take the number of rounds in
++ *   w3 instead of loading it from the key schedule
++ * - the required parts of OpenSSL's crypto/arm_arch.h are inlined
++ */
++
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++
++/* Inlined from OpenSSL's crypto/arm_arch.h: */
++#if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT == 1
++#define GNU_PROPERTY_AARCH64_BTI (1 << 0) /* Has Branch Target Identification */
++#define AARCH64_VALID_CALL_TARGET hint #34 /* BTI 'c' */
++#else
++#define GNU_PROPERTY_AARCH64_BTI 0 /* No Branch Target Identification */
++#define AARCH64_VALID_CALL_TARGET
++#endif
++
++#if defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 1) == 1 /* Signed with A-key */
++#define GNU_PROPERTY_AARCH64_POINTER_AUTH \
++    (1 << 1) /* Has Pointer Authentication */
++#define AARCH64_SIGN_LINK_REGISTER hint #25 /* PACIASP */
++#define AARCH64_VALIDATE_LINK_REGISTER hint #29 /* AUTIASP */
++#elif defined(__ARM_FEATURE_PAC_DEFAULT) && (__ARM_FEATURE_PAC_DEFAULT & 2) == 2 /* Signed with B-key */
++#define GNU_PROPERTY_AARCH64_POINTER_AUTH \
++    (1 << 1) /* Has Pointer Authentication */
++#define AARCH64_SIGN_LINK_REGISTER hint #27 /* PACIBSP */
++#define AARCH64_VALIDATE_LINK_REGISTER hint #31 /* AUTIBSP */
++#else
++#define GNU_PROPERTY_AARCH64_POINTER_AUTH 0 /* No Pointer Authentication */
++#if GNU_PROPERTY_AARCH64_BTI != 0
++#define AARCH64_SIGN_LINK_REGISTER AARCH64_VALID_CALL_TARGET
++#else
++#define AARCH64_SIGN_LINK_REGISTER
++#endif
++#define AARCH64_VALIDATE_LINK_REGISTER
++#endif
++
++#if GNU_PROPERTY_AARCH64_POINTER_AUTH != 0 || GNU_PROPERTY_AARCH64_BTI != 0
++.pushsection .note.gnu.property, "a";
++.balign 8;
++.long 4;
++.long 0x10;
++.long 0x5;
++.asciz "GNU";
++.long 0xc0000000; /* GNU_PROPERTY_AARCH64_FEATURE_1_AND */
++.long 4;
++.long(GNU_PROPERTY_AARCH64_POINTER_AUTH | GNU_PROPERTY_AARCH64_BTI);
++.long 0;
++.popsection;
++#endif
++/* End of arm_arch.h */
++
++.arch	armv8-a+crypto
++.text
++.section	.rodata
++.align	5
++.Lrcon:
++.long	0x01,0x01,0x01,0x01
++.long	0x0c0f0e0d,0x0c0f0e0d,0x0c0f0e0d,0x0c0f0e0d	// rotate-n-splat
++.long	0x1b,0x1b,0x1b,0x1b
++.previous
++.globl	aes_v8_set_encrypt_key
++.type	aes_v8_set_encrypt_key,%function
++.align	5
++aes_v8_set_encrypt_key:
++.Lenc_key:
++	AARCH64_VALID_CALL_TARGET
++	// Armv8.3-A PAuth: even though x30 is pushed to stack it is not popped later.
++	stp	x29,x30,[sp,#-16]!
++	add	x29,sp,#0
++	mov	x3,#-1
++	cmp	x0,#0
++	b.eq	.Lenc_key_abort
++	cmp	x2,#0
++	b.eq	.Lenc_key_abort
++	mov	x3,#-2
++	cmp	w1,#128
++	b.lt	.Lenc_key_abort
++	cmp	w1,#256
++	b.gt	.Lenc_key_abort
++	tst	w1,#0x3f
++	b.ne	.Lenc_key_abort
++
++	adrp	x3,.Lrcon
++	add	x3,x3,#:lo12:.Lrcon
++	cmp	w1,#192
++
++	eor	v0.16b,v0.16b,v0.16b
++	ld1	{v3.16b},[x0],#16
++	mov	w1,#8		// reuse w1
++	ld1	{v1.4s,v2.4s},[x3],#32
++
++	b.lt	.Loop128
++	b.eq	.L192
++	b	.L256
++
++.align	4
++.Loop128:
++	tbl	v6.16b,{v3.16b},v2.16b
++	ext	v5.16b,v0.16b,v3.16b,#12
++	st1	{v3.4s},[x2],#16
++	aese	v6.16b,v0.16b
++	subs	w1,w1,#1
++
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v6.16b,v6.16b,v1.16b
++	eor	v3.16b,v3.16b,v5.16b
++	shl	v1.16b,v1.16b,#1
++	eor	v3.16b,v3.16b,v6.16b
++	b.ne	.Loop128
++
++	ld1	{v1.4s},[x3]
++
++	tbl	v6.16b,{v3.16b},v2.16b
++	ext	v5.16b,v0.16b,v3.16b,#12
++	st1	{v3.4s},[x2],#16
++	aese	v6.16b,v0.16b
++
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v6.16b,v6.16b,v1.16b
++	eor	v3.16b,v3.16b,v5.16b
++	shl	v1.16b,v1.16b,#1
++	eor	v3.16b,v3.16b,v6.16b
++
++	tbl	v6.16b,{v3.16b},v2.16b
++	ext	v5.16b,v0.16b,v3.16b,#12
++	st1	{v3.4s},[x2],#16
++	aese	v6.16b,v0.16b
++
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v6.16b,v6.16b,v1.16b
++	eor	v3.16b,v3.16b,v5.16b
++	eor	v3.16b,v3.16b,v6.16b
++	st1	{v3.4s},[x2]
++	add	x2,x2,#0x50
++
++	mov	w12,#10
++	b	.Ldone
++
++.align	4
++.L192:
++	ld1	{v4.8b},[x0],#8
++	movi	v6.16b,#8			// borrow v6.16b
++	st1	{v3.4s},[x2],#16
++	sub	v2.16b,v2.16b,v6.16b	// adjust the mask
++
++.Loop192:
++	tbl	v6.16b,{v4.16b},v2.16b
++	ext	v5.16b,v0.16b,v3.16b,#12
++#ifdef __AARCH64EB__
++	st1	{v4.4s},[x2],#16
++	sub	x2,x2,#8
++#else
++	st1	{v4.8b},[x2],#8
++#endif
++	aese	v6.16b,v0.16b
++	subs	w1,w1,#1
++
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v3.16b,v3.16b,v5.16b
++
++	dup	v5.4s,v3.s[3]
++	eor	v5.16b,v5.16b,v4.16b
++	eor	v6.16b,v6.16b,v1.16b
++	ext	v4.16b,v0.16b,v4.16b,#12
++	shl	v1.16b,v1.16b,#1
++	eor	v4.16b,v4.16b,v5.16b
++	eor	v3.16b,v3.16b,v6.16b
++	eor	v4.16b,v4.16b,v6.16b
++	st1	{v3.4s},[x2],#16
++	b.ne	.Loop192
++
++	mov	w12,#12
++	add	x2,x2,#0x20
++	b	.Ldone
++
++.align	4
++.L256:
++	ld1	{v4.16b},[x0]
++	mov	w1,#7
++	mov	w12,#14
++	st1	{v3.4s},[x2],#16
++
++.Loop256:
++	tbl	v6.16b,{v4.16b},v2.16b
++	ext	v5.16b,v0.16b,v3.16b,#12
++	st1	{v4.4s},[x2],#16
++	aese	v6.16b,v0.16b
++	subs	w1,w1,#1
++
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v3.16b,v3.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v6.16b,v6.16b,v1.16b
++	eor	v3.16b,v3.16b,v5.16b
++	shl	v1.16b,v1.16b,#1
++	eor	v3.16b,v3.16b,v6.16b
++	st1	{v3.4s},[x2],#16
++	b.eq	.Ldone
++
++	dup	v6.4s,v3.s[3]		// just splat
++	ext	v5.16b,v0.16b,v4.16b,#12
++	aese	v6.16b,v0.16b
++
++	eor	v4.16b,v4.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v4.16b,v4.16b,v5.16b
++	ext	v5.16b,v0.16b,v5.16b,#12
++	eor	v4.16b,v4.16b,v5.16b
++
++	eor	v4.16b,v4.16b,v6.16b
++	b	.Loop256
++
++.Ldone:
++//	str	w12,[x2]			// ICP: rounds are kept in aes_key_t
++	mov	x3,#0
++
++.Lenc_key_abort:
++	mov	x0,x3			// return value
++	ldr	x29,[sp],#16
++	ret
++.size	aes_v8_set_encrypt_key,.-aes_v8_set_encrypt_key
++
++.globl	aes_v8_set_decrypt_key
++.type	aes_v8_set_decrypt_key,%function
++.align	5
++aes_v8_set_decrypt_key:
++	AARCH64_SIGN_LINK_REGISTER
++	stp	x29,x30,[sp,#-16]!
++	add	x29,sp,#0
++	bl	.Lenc_key
++
++	cmp	x0,#0
++	b.ne	.Ldec_key_abort
++
++	sub	x2,x2,#240		// restore original x2
++	mov	x4,#-16
++	add	x0,x2,x12,lsl#4	// end of key schedule
++
++	ld1	{v0.4s},[x2]
++	ld1	{v1.4s},[x0]
++	st1	{v0.4s},[x0],x4
++	st1	{v1.4s},[x2],#16
++
++.Loop_imc:
++	ld1	{v0.4s},[x2]
++	ld1	{v1.4s},[x0]
++	aesimc	v0.16b,v0.16b
++	aesimc	v1.16b,v1.16b
++	st1	{v0.4s},[x0],x4
++	st1	{v1.4s},[x2],#16
++	cmp	x0,x2
++	b.hi	.Loop_imc
++
++	ld1	{v0.4s},[x2]
++	aesimc	v0.16b,v0.16b
++	st1	{v0.4s},[x0]
++
++	eor	x0,x0,x0		// return value
++.Ldec_key_abort:
++	ldp	x29,x30,[sp],#16
++	AARCH64_VALIDATE_LINK_REGISTER
++	ret
++.size	aes_v8_set_decrypt_key,.-aes_v8_set_decrypt_key
++.globl	aes_v8_encrypt
++.type	aes_v8_encrypt,%function
++.align	5
++aes_v8_encrypt:
++	AARCH64_VALID_CALL_TARGET
++//	ldr	w3,[x2,#240]			// ICP: rounds are passed in w3
++	ld1	{v0.4s},[x2],#16
++	ld1	{v2.16b},[x0]
++	sub	w3,w3,#2
++	ld1	{v1.4s},[x2],#16
++
++.Loop_enc:
++	aese	v2.16b,v0.16b
++	aesmc	v2.16b,v2.16b
++	ld1	{v0.4s},[x2],#16
++	subs	w3,w3,#2
++	aese	v2.16b,v1.16b
++	aesmc	v2.16b,v2.16b
++	ld1	{v1.4s},[x2],#16
++	b.gt	.Loop_enc
++
++	aese	v2.16b,v0.16b
++	aesmc	v2.16b,v2.16b
++	ld1	{v0.4s},[x2]
++	aese	v2.16b,v1.16b
++	eor	v2.16b,v2.16b,v0.16b
++
++	st1	{v2.16b},[x1]
++	ret
++.size	aes_v8_encrypt,.-aes_v8_encrypt
++.globl	aes_v8_decrypt
++.type	aes_v8_decrypt,%function
++.align	5
++aes_v8_decrypt:
++	AARCH64_VALID_CALL_TARGET
++//	ldr	w3,[x2,#240]			// ICP: rounds are passed in w3
++	ld1	{v0.4s},[x2],#16
++	ld1	{v2.16b},[x0]
++	sub	w3,w3,#2
++	ld1	{v1.4s},[x2],#16
++
++.Loop_dec:
++	aesd	v2.16b,v0.16b
++	aesimc	v2.16b,v2.16b
++	ld1	{v0.4s},[x2],#16
++	subs	w3,w3,#2
++	aesd	v2.16b,v1.16b
++	aesimc	v2.16b,v2.16b
++	ld1	{v1.4s},[x2],#16
++	b.gt	.Loop_dec
++
++	aesd	v2.16b,v0.16b
++	aesimc	v2.16b,v2.16b
++	ld1	{v0.4s},[x2]
++	aesd	v2.16b,v1.16b
++	eor	v2.16b,v2.16b,v0.16b
++
++	st1	{v2.16b},[x1]
++	ret
++.size	aes_v8_decrypt,.-aes_v8_decrypt
++
++/* Mark the stack non-executable. */
++#ifdef __ELF__
++.section .note.GNU-stack,"",%progbits
++#endif
++
++#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) */
+diff --git a/module/icp/include/aes/aes_impl.h b/module/icp/include/aes/aes_impl.h
+index 17cbbac18..a211f1ec2 100644
+--- a/module/icp/include/aes/aes_impl.h
++++ b/module/icp/include/aes/aes_impl.h
+@@ -199,6 +199,9 @@ extern ASMABI void aes_decrypt_amd64(const uint32_t rk[], int Nr,
+ #if defined(__x86_64) && defined(HAVE_AES)
+ extern const aes_impl_ops_t aes_aesni_impl;
+ #endif
++#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++extern const aes_impl_ops_t aes_armv8_impl;
++#endif
+ 
+ /*
+  * Initializes fastest implementation

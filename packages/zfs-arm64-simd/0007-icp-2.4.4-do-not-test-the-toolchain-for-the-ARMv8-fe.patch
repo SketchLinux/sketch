@@ -1,0 +1,196 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Schrodinger ZHU Yifan <20108837+SchrodingerZhu@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 11:14:43 -0500
+Subject: [PATCH] icp: 2.4.4: do not test the toolchain for the ARMv8 features
+
+ZFS 2.4.4 has no HAVE_SIMD(). Build the ARMv8 AES, PMULL and SHA-3 code on
+every arm64 build.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ module/icp/algs/aes/aes_impl.c                 | 4 ++--
+ module/icp/algs/aes/aes_impl_armv8.c           | 4 ++--
+ module/icp/algs/modes/gcm.c                    | 4 ++--
+ module/icp/algs/modes/gcm_pmull.c              | 4 ++--
+ module/icp/asm-aarch64/aes/aesv8-armx.S        | 4 ++--
+ module/icp/asm-aarch64/modes/aesv8-gcm-armv8.S | 3 +--
+ module/icp/asm-aarch64/modes/ghashv8-armx.S    | 4 ++--
+ module/icp/include/aes/aes_impl.h              | 2 +-
+ module/icp/include/modes/gcm_impl.h            | 2 +-
+ module/icp/include/modes/modes.h               | 3 +--
+ 10 files changed, 16 insertions(+), 18 deletions(-)
+
+diff --git a/module/icp/algs/aes/aes_impl.c b/module/icp/algs/aes/aes_impl.c
+index bfacdc308..3aa0cbc35 100644
+--- a/module/icp/algs/aes/aes_impl.c
++++ b/module/icp/algs/aes/aes_impl.c
+@@ -234,7 +234,7 @@ static const aes_impl_ops_t *aes_all_impl[] = {
+ #if defined(__x86_64) && defined(HAVE_AES)
+ 	&aes_aesni_impl,
+ #endif
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++#if defined(__aarch64__)
+ 	&aes_armv8_impl,
+ #endif
+ };
+@@ -328,7 +328,7 @@ aes_impl_init(void)
+ 		memcpy(&aes_fastest_impl, &aes_x86_64_impl,
+ 		    sizeof (aes_fastest_impl));
+ 	}
+-#elif defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++#elif defined(__aarch64__)
+ 	if (aes_armv8_impl.is_supported()) {
+ 		memcpy(&aes_fastest_impl, &aes_armv8_impl,
+ 		    sizeof (aes_fastest_impl));
+diff --git a/module/icp/algs/aes/aes_impl_armv8.c b/module/icp/algs/aes/aes_impl_armv8.c
+index 9d34066b2..053a57f2a 100644
+--- a/module/icp/algs/aes/aes_impl_armv8.c
++++ b/module/icp/algs/aes/aes_impl_armv8.c
+@@ -23,7 +23,7 @@
+  * Copyright (c) 2003, 2010, Oracle and/or its affiliates. All rights reserved.
+  */
+ 
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++#if defined(__aarch64__)
+ 
+ #include <sys/simd.h>
+ #include <sys/types.h>
+@@ -126,4 +126,4 @@ const aes_impl_ops_t aes_armv8_impl = {
+ 	.name = "armv8-ce"
+ };
+ 
+-#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) */
++#endif /* defined(__aarch64__) */
+diff --git a/module/icp/algs/modes/gcm.c b/module/icp/algs/modes/gcm.c
+index d988ce02c..b0e041d86 100644
+--- a/module/icp/algs/modes/gcm.c
++++ b/module/icp/algs/modes/gcm.c
+@@ -721,7 +721,7 @@ static const gcm_impl_ops_t *gcm_all_impl[] = {
+ #if defined(__x86_64) && defined(HAVE_PCLMULQDQ)
+ 	&gcm_pclmulqdq_impl,
+ #endif
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++#if defined(__aarch64__)
+ 	&gcm_pmull_impl,
+ #endif
+ };
+@@ -814,7 +814,7 @@ gcm_impl_init(void)
+ 		    sizeof (gcm_fastest_impl));
+ 	} else
+ #endif
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++#if defined(__aarch64__)
+ 	if (gcm_pmull_impl.is_supported()) {
+ 		memcpy(&gcm_fastest_impl, &gcm_pmull_impl,
+ 		    sizeof (gcm_fastest_impl));
+diff --git a/module/icp/algs/modes/gcm_pmull.c b/module/icp/algs/modes/gcm_pmull.c
+index c3aa35ad8..ece539c8b 100644
+--- a/module/icp/algs/modes/gcm_pmull.c
++++ b/module/icp/algs/modes/gcm_pmull.c
+@@ -23,7 +23,7 @@
+  * Copyright (c) 2003, 2010, Oracle and/or its affiliates. All rights reserved.
+  */
+ 
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++#if defined(__aarch64__)
+ 
+ #include <sys/byteorder.h>
+ #include <sys/simd.h>
+@@ -95,4 +95,4 @@ const gcm_impl_ops_t gcm_pmull_impl = {
+ 	.name = "pmull"
+ };
+ 
+-#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL) */
++#endif /* defined(__aarch64__) */
+diff --git a/module/icp/asm-aarch64/aes/aesv8-armx.S b/module/icp/asm-aarch64/aes/aesv8-armx.S
+index 1de5ebff5..2de416db1 100644
+--- a/module/icp/asm-aarch64/aes/aesv8-armx.S
++++ b/module/icp/asm-aarch64/aes/aesv8-armx.S
+@@ -32,7 +32,7 @@
+  * - the required parts of OpenSSL's crypto/arm_arch.h are inlined
+  */
+ 
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++#if defined(__aarch64__)
+ 
+ /* Inlined from OpenSSL's crypto/arm_arch.h: */
+ #if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT == 1
+@@ -369,4 +369,4 @@ aes_v8_decrypt:
+ .section .note.GNU-stack,"",%progbits
+ #endif
+ 
+-#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) */
++#endif /* defined(__aarch64__) */
+diff --git a/module/icp/asm-aarch64/modes/aesv8-gcm-armv8.S b/module/icp/asm-aarch64/modes/aesv8-gcm-armv8.S
+index 7d5194750..cd85e92b7 100644
+--- a/module/icp/asm-aarch64/modes/aesv8-gcm-armv8.S
++++ b/module/icp/asm-aarch64/modes/aesv8-gcm-armv8.S
+@@ -39,8 +39,7 @@
+  * The _eor3 variants need the SHA-3 extension.
+  */
+ 
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) && \
+-    HAVE_SIMD(ARMV8_PMULL) && HAVE_SIMD(ARMV8_SHA3)
++#if defined(__aarch64__)
+ 
+ #define	aes_gcm_enc_kernel	icp_aes_gcm_enc_kernel
+ #define	aes_gcm_dec_kernel	icp_aes_gcm_dec_kernel
+diff --git a/module/icp/asm-aarch64/modes/ghashv8-armx.S b/module/icp/asm-aarch64/modes/ghashv8-armx.S
+index eeb766ef6..13ab54420 100644
+--- a/module/icp/asm-aarch64/modes/ghashv8-armx.S
++++ b/module/icp/asm-aarch64/modes/ghashv8-armx.S
+@@ -32,7 +32,7 @@
+  * standard GHASH (big-endian) representation.
+  */
+ 
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++#if defined(__aarch64__)
+ 
+ /* Inlined from OpenSSL's crypto/arm_arch.h: */
+ #if defined(__ARM_FEATURE_BTI_DEFAULT) && __ARM_FEATURE_BTI_DEFAULT == 1
+@@ -635,4 +635,4 @@ gcm_ghash_v8_4x:
+ .section .note.GNU-stack,"",%progbits
+ #endif
+ 
+-#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL) */
++#endif /* defined(__aarch64__) */
+diff --git a/module/icp/include/aes/aes_impl.h b/module/icp/include/aes/aes_impl.h
+index a211f1ec2..53b42f4c5 100644
+--- a/module/icp/include/aes/aes_impl.h
++++ b/module/icp/include/aes/aes_impl.h
+@@ -199,7 +199,7 @@ extern ASMABI void aes_decrypt_amd64(const uint32_t rk[], int Nr,
+ #if defined(__x86_64) && defined(HAVE_AES)
+ extern const aes_impl_ops_t aes_aesni_impl;
+ #endif
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_AES)
++#if defined(__aarch64__)
+ extern const aes_impl_ops_t aes_armv8_impl;
+ #endif
+ 
+diff --git a/module/icp/include/modes/gcm_impl.h b/module/icp/include/modes/gcm_impl.h
+index 2604d96ef..94046cf48 100644
+--- a/module/icp/include/modes/gcm_impl.h
++++ b/module/icp/include/modes/gcm_impl.h
+@@ -58,7 +58,7 @@ extern const gcm_impl_ops_t gcm_generic_impl;
+ #if defined(__x86_64) && defined(HAVE_PCLMULQDQ)
+ extern const gcm_impl_ops_t gcm_pclmulqdq_impl;
+ #endif
+-#if defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL)
++#if defined(__aarch64__)
+ extern const gcm_impl_ops_t gcm_pmull_impl;
+ #endif
+ 
+diff --git a/module/icp/include/modes/modes.h b/module/icp/include/modes/modes.h
+index ee06735cf..fb9adfa95 100644
+--- a/module/icp/include/modes/modes.h
++++ b/module/icp/include/modes/modes.h
+@@ -44,8 +44,7 @@ extern "C" {
+     defined(HAVE_AES) && defined(HAVE_PCLMULQDQ)
+ #define	CAN_USE_GCM_ASM (HAVE_VAES && HAVE_VPCLMULQDQ ? 2 : 1)
+ extern boolean_t gcm_avx_can_use_movbe;
+-#elif defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) && \
+-    HAVE_SIMD(ARMV8_PMULL) && HAVE_SIMD(ARMV8_SHA3)
++#elif defined(__aarch64__)
+ /*
+  * The 4-block AES-GCM routine and its EOR3 variant. They use the chunked
+  * code in gcm.c under the names of the two x86 implementations.

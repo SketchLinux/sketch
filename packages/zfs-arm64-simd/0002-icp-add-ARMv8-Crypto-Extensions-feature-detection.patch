@@ -1,0 +1,166 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: MorganaFuture <103630661+MorganaFuture@users.noreply.github.com>
+Date: Sat, 4 Jul 2026 16:08:45 +0300
+Subject: [PATCH] icp: add ARMv8 Crypto Extensions feature detection
+
+Detect the ARMv8 AES and PMULL CPU features so that the ICP can
+dispatch to hardware accelerated AES and GHASH implementations on
+aarch64, the same way it already does for SHA2 (issue #12171).
+
+Kernel builds on Linux read the AES field of ID_AA64ISAR0_EL1
+(1 = AES, 2 = AES + PMULL), following the existing SHA2/SHA512
+helpers in the same header, and the new features are reported
+through the simd kstat. Userland uses the HWCAP_AES and HWCAP_PMULL
+auxv flags. The FreeBSD kernel header gets matching elf_hwcap based
+helpers for parity with its SHA2/SHA512 ones, but note that the
+FreeBSD kernel module does not build the ICP AES/GCM code at all
+(native encryption there is handled by FreeBSD's OpenCrypto
+framework), so nothing is wired into module/Makefile.bsd. Two new
+toolchain checks probe whether the assembler accepts the
+instructions, mirroring the x86 AES/PCLMULQDQ checks.
+
+No functional change on its own; the helpers are wired up by the
+following commits.
+
+Verified against the ID_AA64ISAR0_EL1 field definitions and the
+Linux and FreeBSD hwcap definitions, and cstyle checked; it was not
+possible to build the kernel module on this (non-Linux) machine.
+
+Signed-off-by: MorganaFuture <103630661+MorganaFuture@users.noreply.github.com>
+Closes #12171
+---
+ include/os/freebsd/spl/sys/simd_aarch64.h    | 20 ++++++++++++++++++
+ include/os/linux/kernel/linux/simd_aarch64.h | 22 ++++++++++++++++++++
+ lib/libspl/include/sys/simd.h                | 22 ++++++++++++++++++++
+ module/zcommon/simd_stat.c                   |  4 ++++
+ 4 files changed, 68 insertions(+)
+
+diff --git a/include/os/freebsd/spl/sys/simd_aarch64.h b/include/os/freebsd/spl/sys/simd_aarch64.h
+index 9df0f6817..086a86442 100644
+--- a/include/os/freebsd/spl/sys/simd_aarch64.h
++++ b/include/os/freebsd/spl/sys/simd_aarch64.h
+@@ -39,6 +39,8 @@
+  *   zfs_neon_available()
+  *   zfs_sha256_available()
+  *   zfs_sha512_available()
++ *   zfs_aes_available()
++ *   zfs_pmull_available()
+  */
+ 
+ #ifndef _FREEBSD_SIMD_AARCH64_H
+@@ -92,4 +94,22 @@ zfs_sha512_available(void)
+ 	return (elf_hwcap & HWCAP_SHA512);
+ }
+ 
++/*
++ * Check if AES is available
++ */
++static inline boolean_t
++zfs_aes_available(void)
++{
++	return (elf_hwcap & HWCAP_AES);
++}
++
++/*
++ * Check if PMULL is available
++ */
++static inline boolean_t
++zfs_pmull_available(void)
++{
++	return (elf_hwcap & HWCAP_PMULL);
++}
++
+ #endif /* _FREEBSD_SIMD_AARCH64_H */
+diff --git a/include/os/linux/kernel/linux/simd_aarch64.h b/include/os/linux/kernel/linux/simd_aarch64.h
+index 2b74e92fa..a98987886 100644
+--- a/include/os/linux/kernel/linux/simd_aarch64.h
++++ b/include/os/linux/kernel/linux/simd_aarch64.h
+@@ -47,6 +47,8 @@
+  *   zfs_neon_available()
+  *   zfs_sha256_available()
+  *   zfs_sha512_available()
++ *   zfs_aes_available()
++ *   zfs_pmull_available()
+  */
+ 
+ #ifndef _LINUX_SIMD_AARCH64_H
+@@ -250,4 +252,24 @@ zfs_sha512_available(void)
+ 	return (ftr & 0x2);
+ }
+ 
++/*
++ * Check if AES is available
++ */
++static inline boolean_t
++zfs_aes_available(void)
++{
++	unsigned long ftr = ((get_ftr(ID_AA64ISAR0_EL1)) >> 4) & 0x3;
++	return (ftr != 0);
++}
++
++/*
++ * Check if PMULL is available
++ */
++static inline boolean_t
++zfs_pmull_available(void)
++{
++	unsigned long ftr = ((get_ftr(ID_AA64ISAR0_EL1)) >> 4) & 0x3;
++	return (ftr & 0x2);
++}
++
+ #endif /* _LINUX_SIMD_AARCH64_H */
+diff --git a/lib/libspl/include/sys/simd.h b/lib/libspl/include/sys/simd.h
+index 4772a5416..1d73b1930 100644
+--- a/lib/libspl/include/sys/simd.h
++++ b/lib/libspl/include/sys/simd.h
+@@ -543,6 +543,8 @@ zfs_sha256_available(void)
+ #define	kfpu_end()		do {} while (0)
+ 
+ #define	HWCAP_FP		0x00000001
++#define	HWCAP_AES		0x00000008
++#define	HWCAP_PMULL		0x00000010
+ #define	HWCAP_SHA2		0x00000040
+ #define	HWCAP_SHA512		0x00200000
+ 
+@@ -576,6 +578,26 @@ zfs_sha512_available(void)
+ 	return (hwcap & HWCAP_SHA512);
+ }
+ 
++/*
++ * Check if AES is available
++ */
++static inline boolean_t
++zfs_aes_available(void)
++{
++	unsigned long hwcap = getauxval(AT_HWCAP);
++	return (hwcap & HWCAP_AES);
++}
++
++/*
++ * Check if PMULL is available
++ */
++static inline boolean_t
++zfs_pmull_available(void)
++{
++	unsigned long hwcap = getauxval(AT_HWCAP);
++	return (hwcap & HWCAP_PMULL);
++}
++
+ #elif defined(__powerpc__)
+ 
+ #define	kfpu_allowed()		0
+diff --git a/module/zcommon/simd_stat.c b/module/zcommon/simd_stat.c
+index 007ae9e4f..36f37e87a 100644
+--- a/module/zcommon/simd_stat.c
++++ b/module/zcommon/simd_stat.c
+@@ -153,6 +153,10 @@ simd_stat_kstat_data(char *buf, size_t size, void *data)
+ 		 */
+ 		off += SIMD_STAT_PRINT(simd_stat_kstat_payload,
+ 		    "sha512", zfs_sha512_available());
++		off += SIMD_STAT_PRINT(simd_stat_kstat_payload,
++		    "aes", zfs_aes_available());
++		off += SIMD_STAT_PRINT(simd_stat_kstat_payload,
++		    "pmull", zfs_pmull_available());
+ #endif /* __aarch64__ */
+ #endif /* __arm__ */
+ 		/* We want to short-circuit this on unsupported platforms. */

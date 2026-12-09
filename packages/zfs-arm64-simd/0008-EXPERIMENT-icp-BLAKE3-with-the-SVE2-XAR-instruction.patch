@@ -1,0 +1,995 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Schrodinger ZHU Yifan <20108837+SchrodingerZhu@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 11:22:25 -0500
+Subject: [PATCH] EXPERIMENT: icp: BLAKE3 with the SVE2 XAR instruction
+
+The 4-way hash of the BLAKE3 reference NEON code, with each xor and rotate
+of the round function as one SVE2 XAR instruction. Named sve2 in the list
+of blake3 implementations. Single compressions use the sse41 code.
+
+Not for merge as it is: the assembly is compiler output.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+---
+ include/os/freebsd/spl/sys/simd_aarch64.h     |   9 +
+ include/os/linux/kernel/linux/simd_aarch64.h  |  14 +
+ lib/libicp/Makefile.am                        |   1 +
+ lib/libspl/include/sys/simd.h                 |  11 +
+ module/Kbuild.in                              |   1 +
+ module/icp/algs/blake3/blake3_impl.c          |  52 ++
+ .../icp/asm-aarch64/blake3/b3_aarch64_sve2.S  | 802 ++++++++++++++++++
+ 7 files changed, 890 insertions(+)
+ create mode 100644 module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S
+
+diff --git a/include/os/freebsd/spl/sys/simd_aarch64.h b/include/os/freebsd/spl/sys/simd_aarch64.h
+index d1fc577d1..ee783d07d 100644
+--- a/include/os/freebsd/spl/sys/simd_aarch64.h
++++ b/include/os/freebsd/spl/sys/simd_aarch64.h
+@@ -121,4 +121,13 @@ zfs_sha3_available(void)
+ 	return (elf_hwcap & HWCAP_SHA3);
+ }
+ 
++/*
++ * Check if SVE2 is available
++ */
++static inline boolean_t
++zfs_sve2_available(void)
++{
++	return (elf_hwcap2 & HWCAP2_SVE2);
++}
++
+ #endif /* _FREEBSD_SIMD_AARCH64_H */
+diff --git a/include/os/linux/kernel/linux/simd_aarch64.h b/include/os/linux/kernel/linux/simd_aarch64.h
+index a668a6973..f1df4913c 100644
+--- a/include/os/linux/kernel/linux/simd_aarch64.h
++++ b/include/os/linux/kernel/linux/simd_aarch64.h
+@@ -282,4 +282,18 @@ zfs_sha3_available(void)
+ 	return (ftr != 0);
+ }
+ 
++/*
++ * Check if SVE2 is available, and if the kernel has SVE enabled for itself
++ */
++static inline boolean_t
++zfs_sve2_available(void)
++{
++	unsigned long sve = ((get_ftr(ID_AA64PFR0_EL1)) >> 32) & 0xf;
++
++	if (sve == 0 || ((get_ftr(cpacr_el1)) & (1UL << 16)) == 0)
++		return (B_FALSE);
++	/* ID_AA64ZFR0_EL1.SVEver */
++	return (((get_ftr(S3_0_C0_C4_4)) & 0xf) != 0);
++}
++
+ #endif /* _LINUX_SIMD_AARCH64_H */
+diff --git a/lib/libicp/Makefile.am b/lib/libicp/Makefile.am
+index 6f032e994..c8cbd2702 100644
+--- a/lib/libicp/Makefile.am
++++ b/lib/libicp/Makefile.am
+@@ -46,6 +46,7 @@ nodist_libicp_la_SOURCES += \
+ 	module/icp/asm-aarch64/aes/aesv8-armx.S \
+ 	module/icp/asm-aarch64/blake3/b3_aarch64_sse2.S \
+ 	module/icp/asm-aarch64/blake3/b3_aarch64_sse41.S \
++	module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S \
+ 	module/icp/asm-aarch64/modes/aesv8-gcm-armv8.S \
+ 	module/icp/asm-aarch64/modes/ghashv8-armx.S \
+ 	module/icp/asm-aarch64/sha2/sha256-armv8.S \
+diff --git a/lib/libspl/include/sys/simd.h b/lib/libspl/include/sys/simd.h
+index d68508e36..73c68c51b 100644
+--- a/lib/libspl/include/sys/simd.h
++++ b/lib/libspl/include/sys/simd.h
+@@ -546,6 +546,7 @@ zfs_sha256_available(void)
+ #define	HWCAP_AES		0x00000008
+ #define	HWCAP_PMULL		0x00000010
+ #define	HWCAP_SHA3		0x00020000
++#define	HWCAP2_SVE2		0x00000002
+ #define	HWCAP_SHA2		0x00000040
+ #define	HWCAP_SHA512		0x00200000
+ 
+@@ -609,6 +610,16 @@ zfs_sha3_available(void)
+ 	return (hwcap & HWCAP_SHA3);
+ }
+ 
++/*
++ * Check if SVE2 is available
++ */
++static inline boolean_t
++zfs_sve2_available(void)
++{
++	unsigned long hwcap2 = getauxval(AT_HWCAP2);
++	return (hwcap2 & HWCAP2_SVE2);
++}
++
+ #elif defined(__powerpc__)
+ 
+ #define	kfpu_allowed()		0
+diff --git a/module/Kbuild.in b/module/Kbuild.in
+index db289deba..2a27dbc85 100644
+--- a/module/Kbuild.in
++++ b/module/Kbuild.in
+@@ -168,6 +168,7 @@ ICP_OBJS_ARM64 := \
+ 	asm-aarch64/aes/aesv8-armx.o \
+ 	asm-aarch64/blake3/b3_aarch64_sse2.o \
+ 	asm-aarch64/blake3/b3_aarch64_sse41.o \
++	asm-aarch64/blake3/b3_aarch64_sve2.o \
+ 	asm-aarch64/modes/aesv8-gcm-armv8.o \
+ 	asm-aarch64/modes/ghashv8-armx.o \
+ 	asm-aarch64/sha2/sha256-armv8.o \
+diff --git a/module/icp/algs/blake3/blake3_impl.c b/module/icp/algs/blake3/blake3_impl.c
+index 50c2df0d5..e44b0bab0 100644
+--- a/module/icp/algs/blake3/blake3_impl.c
++++ b/module/icp/algs/blake3/blake3_impl.c
+@@ -163,6 +163,55 @@ const blake3_ops_t blake3_sse41_impl = {
+ };
+ #endif
+ 
++#if defined(__aarch64__)
++/*
++ * Experiment: the 4-way hash with the SVE2 XAR instruction. Single
++ * compressions, and the inputs that do not fill a group of 4, use the
++ * sse41 code.
++ */
++extern void ASMABI zfs_blake3_hash4_sve2(const uint8_t * const *inputs,
++    size_t blocks, const uint32_t key[8], uint64_t counter,
++    boolean_t increment_counter, uint8_t flags, uint8_t flags_start,
++    uint8_t flags_end, uint8_t *out);
++
++static void blake3_hash_many_sve2(const uint8_t * const *inputs,
++    size_t num_inputs, size_t blocks, const uint32_t key[8], uint64_t counter,
++    boolean_t increment_counter, uint8_t flags, uint8_t flags_start,
++    uint8_t flags_end, uint8_t *out)
++{
++	kfpu_begin();
++	while (num_inputs >= 4) {
++		zfs_blake3_hash4_sve2(inputs, blocks, key, counter,
++		    increment_counter, flags, flags_start, flags_end, out);
++		if (increment_counter)
++			counter += 4;
++		inputs += 4;
++		num_inputs -= 4;
++		out += 4 * BLAKE3_OUT_LEN;
++	}
++	if (num_inputs > 0) {
++		zfs_blake3_hash_many_sse41(inputs, num_inputs, blocks, key,
++		    counter, increment_counter, flags, flags_start, flags_end,
++		    out);
++	}
++	kfpu_end();
++}
++
++static boolean_t blake3_is_sve2_supported(void)
++{
++	return (kfpu_allowed() && zfs_sve2_available());
++}
++
++const blake3_ops_t blake3_sve2_impl = {
++	.compress_in_place = blake3_compress_in_place_sse41,
++	.compress_xof = blake3_compress_xof_sse41,
++	.hash_many = blake3_hash_many_sve2,
++	.is_supported = blake3_is_sve2_supported,
++	.degree = 4,
++	.name = "sve2"
++};
++#endif
++
+ #if defined(__x86_64) && defined(HAVE_SSE4_1) && defined(HAVE_AVX2)
+ extern void ASMABI zfs_blake3_hash_many_avx2(const uint8_t * const *inputs,
+     size_t num_inputs, size_t blocks, const uint32_t key[8],
+@@ -268,6 +317,9 @@ static const blake3_ops_t *const blake3_impls[] = {
+ 	(defined(__PPC64__) && defined(__LITTLE_ENDIAN__))
+ 	&blake3_sse41_impl,
+ #endif
++#if defined(__aarch64__)
++	&blake3_sve2_impl,
++#endif
+ #if defined(__x86_64) && defined(HAVE_SSE4_1) && defined(HAVE_AVX2)
+ 	&blake3_avx2_impl,
+ #endif
+diff --git a/module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S b/module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S
+new file mode 100644
+index 000000000..2e7de8ffe
+--- /dev/null
++++ b/module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S
+@@ -0,0 +1,802 @@
++// SPDX-License-Identifier: CC0-1.0 OR Apache-2.0
++/*
++ * Based on BLAKE3 v1.8.9, https://github.com/BLAKE3-team/BLAKE3
++ * Copyright (c) 2019-2025 the BLAKE3 team
++ *
++ * EXPERIMENT. The 4-way hash of c/blake3_neon.c, in which each "xor, then
++ * rotate" of the round function is one SVE2 XAR instruction. NEON has XAR
++ * for 64-bit words only (SHA-3 extension); BLAKE3 works on 32-bit words.
++ *
++ * The same change to the reference code is proposed for BLAKE3 itself in
++ * https://github.com/BLAKE3-team/BLAKE3/pull/569, which was open when this
++ * file was made. This file was made without the code of that pull request.
++ *
++ * This is compiler output (GCC 16.2, -O3 -march=armv8.2-a+sve2
++ * -mbranch-protection=none -ffreestanding) of that file, with these changes
++ * to the C source: blake3_hash4_neon() has the name zfs_blake3_hash4_sve2()
++ * and is not static, the other functions are removed, and
++ *   v[a] = xor_128(v[a], v[b]); v[a] = rotN_128(v[a]);
++ * is
++ *   v[a] = svget_neonq_u32(svxar_n_u32(svset_neonq_u32(svundef_u32(), v[a]),
++ *       svset_neonq_u32(svundef_u32(), v[b]), N));
++ * One change to the output: the two loads that the compiler wrote as
++ * "ldr zN, [x]" are "ldr qN, [x]", so that they read 16 bytes whatever the
++ * vector length is.
++ *
++ * Only the low 128 bits of the Z registers hold data. No predicate register
++ * is used.
++ */
++
++#if defined(__aarch64__)
++
++	.arch armv8.2-a+crc+sve2
++	.text
++	.align	2
++	.p2align 5,,15
++	.global	zfs_blake3_hash4_sve2
++	.type	zfs_blake3_hash4_sve2, %function
++zfs_blake3_hash4_sve2:
++	addvl	sp, sp, #-2
++	sub	sp, sp, #160
++	addvl	x8, sp, #2
++	add	x8, x8, 160
++	stp	x29, x30, [sp]
++	mov	x29, sp
++	stp	d12, d13, [sp, 48]
++	stp	d14, d15, [sp, 64]
++	ldr	s28, [x2, 28]
++	ldp	s1, s15, [x2, 4]
++	ldp	s13, s25, [x2, 12]
++	ldp	s23, s29, [x2, 20]
++	ldr	x10, [x8]
++	dup	v1.4s, v1.s[0]
++	ld1r	{v26.4s}, [x2]
++	dup	v15.4s, v15.s[0]
++	dup	v13.4s, v13.s[0]
++	dup	v25.4s, v25.s[0]
++	dup	v23.4s, v23.s[0]
++	dup	v29.4s, v29.s[0]
++	dup	v28.4s, v28.s[0]
++	cbz	x1, .L2
++	and	x4, x4, 255
++	and	w5, w5, 255
++	orr	w2, w5, w6
++	add	x6, x3, x4
++	fmov	d31, x4
++	fmov	d24, x6
++	add	x6, x3, x4, lsl 1
++	fmov	d27, x6
++	fmov	d30, x3
++	addvl	x9, sp, #1
++	add	d31, d27, d31
++	stp	d8, d9, [sp, 16]
++	add	x9, x9, 160
++	uzp1	v22.2d, v30.2d, v24.2d
++	stp	d10, d11, [sp, 32]
++	ins	v30.s[1], v27.s[0]
++	ins	v24.s[1], v31.s[0]
++	and	w2, w2, 255
++	uzp1	v27.2d, v27.2d, v31.2d
++	mov	x8, 0
++	ldp	x4, x6, [x0]
++	zip1	v31.4s, v30.4s, v24.4s
++	ldp	x0, x3, [x0, 16]
++	mov	v30.16b, v13.16b
++	str	q31, [sp, 160]
++	uzp2	v31.4s, v22.4s, v27.4s
++	mov	v27.16b, v15.16b
++	mov	v22.16b, v26.16b
++	str	q31, [x9]
++	b	.L4
++	.p2align 2,,3
++.L5:
++	mov	w2, w5
++.L4:
++	ldp	q15, q20, [x6]
++	orr	w9, w7, w2
++	ldp	q17, q21, [x3]
++	add	x8, x8, 1
++	ldp	q19, q26, [x4]
++	cmp	x1, x8
++	ldp	q24, q18, [x0]
++	and	w9, w9, 255
++	trn1	v13.4s, v19.4s, v15.4s
++	csel	w2, w2, w9, ne
++	mov	z31.s, w2
++	trn1	v16.4s, v26.4s, v20.4s
++	add	x2, sp, 160
++	trn1	v12.4s, v24.4s, v17.4s
++	trn1	v14.4s, v18.4s, v21.4s
++	trn2	v19.4s, v19.4s, v15.4s
++	trn2	v18.4s, v18.4s, v21.4s
++	ldr	q21, [x2]
++	addvl	x2, sp, #1
++	zip1	v11.2d, v13.2d, v12.2d
++	add	x2, x2, 160
++	zip2	v15.2d, v13.2d, v12.2d
++	zip1	v13.2d, v16.2d, v14.2d
++	zip2	v16.2d, v16.2d, v14.2d
++	add	v10.4s, v11.4s, v25.4s
++	trn2	v26.4s, v26.4s, v20.4s
++	ldr	q20, [x2]
++	mov	w2, 58983
++	movk	w2, 0x6a09, lsl 16
++	str	q13, [sp, 112]
++	add	v10.4s, v10.4s, v22.4s
++	str	q16, [sp, 144]
++	add	v16.4s, v16.4s, v28.4s
++	str	q15, [sp, 80]
++	add	v14.4s, v15.4s, v23.4s
++	xar	z21.s, z21.s, z10.s, #16
++	trn2	v24.4s, v24.4s, v17.4s
++	add	v16.4s, v16.4s, v30.4s
++	dup	v30.4s, w2
++	mov	w2, 44677
++	add	v14.4s, v14.4s, v1.4s
++	movk	w2, 0xbb67, lsl 16
++	add	v12.4s, v13.4s, v29.4s
++	zip1	v8.2d, v19.2d, v24.2d
++	xar	z31.s, z31.s, z16.s, #16
++	add	v22.4s, v30.4s, v21.4s
++	dup	v30.4s, w2
++	mov	w2, 62322
++	xar	z20.s, z20.s, z14.s, #16
++	zip2	v13.2d, v19.2d, v24.2d
++	movk	w2, 0x3c6e, lsl 16
++	mov	z19.s, #64
++	add	v12.4s, v12.4s, v27.4s
++	zip1	v9.2d, v26.2d, v18.2d
++	xar	z25.s, z25.s, z22.s, #12
++	add	v24.4s, v30.4s, v20.4s
++	dup	v30.4s, w2
++	mov	w2, 62778
++	movk	w2, 0xa54f, lsl 16
++	xar	z19.s, z19.s, z12.s, #16
++	ldp	q2, q4, [x6, 32]
++	xar	z23.s, z23.s, z24.s, #12
++	add	x6, x6, 64
++	add	v27.4s, v30.4s, v19.4s
++	dup	v30.4s, w2
++	ldp	q3, q5, [x3, 32]
++	add	x3, x3, 64
++	ldp	q6, q7, [x4, 32]
++	xar	z29.s, z29.s, z27.s, #12
++	add	x4, x4, 64
++	zip2	v0.2d, v26.2d, v18.2d
++	add	v30.4s, v30.4s, v31.4s
++	ldp	q17, q18, [x0, 32]
++	str	q13, [sp, 128]
++	add	x0, x0, 64
++	add	v1.4s, v13.4s, v23.4s
++	xar	z28.s, z28.s, z30.s, #12
++	str	q0, [sp, 96]
++	add	v15.4s, v9.4s, v29.4s
++	add	v26.4s, v8.4s, v25.4s
++	add	v1.4s, v1.4s, v14.4s
++	add	v13.4s, v0.4s, v28.4s
++	trn1	v14.4s, v6.4s, v2.4s
++	add	v15.4s, v15.4s, v12.4s
++	trn1	v12.4s, v17.4s, v3.4s
++	xar	z20.s, z20.s, z1.s, #8
++	trn1	v0.4s, v18.4s, v5.4s
++	add	v26.4s, v26.4s, v10.4s
++	add	v13.4s, v13.4s, v16.4s
++	xar	z19.s, z19.s, z15.s, #8
++	zip1	v10.2d, v14.2d, v12.2d
++	trn1	v16.4s, v7.4s, v4.4s
++	zip2	v14.2d, v14.2d, v12.2d
++	xar	z21.s, z21.s, z26.s, #8
++	add	v24.4s, v24.4s, v20.4s
++	xar	z31.s, z31.s, z13.s, #8
++	add	v27.4s, v27.4s, v19.4s
++	zip2	v12.2d, v16.2d, v0.2d
++	trn2	v6.4s, v6.4s, v2.4s
++	zip1	v16.2d, v16.2d, v0.2d
++	xar	z23.s, z23.s, z24.s, #7
++	add	v22.4s, v22.4s, v21.4s
++	xar	z29.s, z29.s, z27.s, #7
++	add	v2.4s, v10.4s, v23.4s
++	trn2	v17.4s, v17.4s, v3.4s
++	add	v30.4s, v30.4s, v31.4s
++	add	v3.4s, v14.4s, v29.4s
++	xar	z25.s, z25.s, z22.s, #7
++	add	v2.4s, v2.4s, v26.4s
++	trn2	v7.4s, v7.4s, v4.4s
++	xar	z28.s, z28.s, z30.s, #7
++	add	v4.4s, v12.4s, v25.4s
++	add	v3.4s, v3.4s, v1.4s
++	add	v26.4s, v16.4s, v28.4s
++	xar	z31.s, z31.s, z2.s, #16
++	trn2	v18.4s, v18.4s, v5.4s
++	add	v4.4s, v4.4s, v13.4s
++	xar	z21.s, z21.s, z3.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	add	v13.4s, v26.4s, v15.4s
++	zip2	v26.2d, v6.2d, v17.2d
++	add	v27.4s, v27.4s, v31.4s
++	xar	z19.s, z19.s, z4.s, #16
++	zip1	v17.2d, v6.2d, v17.2d
++	xar	z29.s, z29.s, z30.s, #12
++	zip2	v15.2d, v7.2d, v18.2d
++	xar	z20.s, z20.s, z13.s, #16
++	add	v6.4s, v26.4s, v29.4s
++	zip1	v18.2d, v7.2d, v18.2d
++	xar	z23.s, z23.s, z27.s, #12
++	add	v24.4s, v24.4s, v19.4s
++	add	v22.4s, v22.4s, v20.4s
++	add	v6.4s, v6.4s, v3.4s
++	add	v5.4s, v17.4s, v23.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v7.4s, v15.4s, v25.4s
++	xar	z28.s, z28.s, z22.s, #12
++	add	v1.4s, v18.4s, v28.4s
++	xar	z21.s, z21.s, z6.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	add	v5.4s, v5.4s, v2.4s
++	ldp	q3, q2, [sp, 80]
++	add	v7.4s, v7.4s, v4.4s
++	xar	z29.s, z29.s, z30.s, #7
++	add	v1.4s, v1.4s, v13.4s
++	xar	z31.s, z31.s, z5.s, #8
++	add	v13.4s, v2.4s, v29.4s
++	add	v27.4s, v27.4s, v31.4s
++	ldp	q2, q4, [sp, 112]
++	xar	z19.s, z19.s, z7.s, #8
++	xar	z20.s, z20.s, z1.s, #8
++	add	v24.4s, v24.4s, v19.4s
++	xar	z23.s, z23.s, z27.s, #7
++	add	v22.4s, v22.4s, v20.4s
++	add	v4.4s, v4.4s, v23.4s
++	add	v13.4s, v13.4s, v1.4s
++	xar	z25.s, z25.s, z24.s, #7
++	add	v3.4s, v3.4s, v25.4s
++	xar	z28.s, z28.s, z22.s, #7
++	add	v2.4s, v2.4s, v28.4s
++	add	v4.4s, v4.4s, v6.4s
++	ldr	q0, [sp, 144]
++	xar	z19.s, z19.s, z13.s, #16
++	add	v3.4s, v3.4s, v5.4s
++	xar	z20.s, z20.s, z4.s, #16
++	add	v24.4s, v24.4s, v20.4s
++	add	v27.4s, v27.4s, v19.4s
++	add	v2.4s, v2.4s, v7.4s
++	xar	z21.s, z21.s, z3.s, #16
++	add	v22.4s, v22.4s, v21.4s
++	xar	z23.s, z23.s, z24.s, #12
++	add	v5.4s, v14.4s, v23.4s
++	xar	z29.s, z29.s, z27.s, #12
++	add	v6.4s, v11.4s, v29.4s
++	movprfx	z7, z31
++	xar	z7.s, z7.s, z2.s, #16
++	add	v30.4s, v30.4s, v7.4s
++	xar	z25.s, z25.s, z22.s, #12
++	add	v1.4s, v0.4s, v25.4s
++	add	v5.4s, v5.4s, v4.4s
++	add	v6.4s, v6.4s, v13.4s
++	movprfx	z31, z28
++	xar	z31.s, z31.s, z30.s, #12
++	add	v28.4s, v18.4s, v31.4s
++	add	v1.4s, v1.4s, v3.4s
++	xar	z20.s, z20.s, z5.s, #8
++	add	v24.4s, v24.4s, v20.4s
++	xar	z19.s, z19.s, z6.s, #8
++	add	v27.4s, v27.4s, v19.4s
++	add	v28.4s, v28.4s, v2.4s
++	xar	z21.s, z21.s, z1.s, #8
++	add	v22.4s, v22.4s, v21.4s
++	xar	z23.s, z23.s, z24.s, #7
++	add	v4.4s, v8.4s, v23.4s
++	xar	z29.s, z29.s, z27.s, #7
++	add	v13.4s, v16.4s, v29.4s
++	xar	z7.s, z7.s, z28.s, #8
++	add	v30.4s, v30.4s, v7.4s
++	xar	z25.s, z25.s, z22.s, #7
++	add	v3.4s, v15.4s, v25.4s
++	add	v4.4s, v4.4s, v1.4s
++	add	v13.4s, v13.4s, v5.4s
++	xar	z31.s, z31.s, z30.s, #7
++	add	v2.4s, v17.4s, v31.4s
++	add	v3.4s, v3.4s, v28.4s
++	xar	z7.s, z7.s, z4.s, #16
++	add	v27.4s, v27.4s, v7.4s
++	xar	z21.s, z21.s, z13.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	add	v2.4s, v2.4s, v6.4s
++	xar	z19.s, z19.s, z3.s, #16
++	add	v24.4s, v24.4s, v19.4s
++	xar	z23.s, z23.s, z27.s, #12
++	add	v6.4s, v26.4s, v23.4s
++	xar	z29.s, z29.s, z30.s, #12
++	add	v28.4s, v9.4s, v29.4s
++	xar	z20.s, z20.s, z2.s, #16
++	add	v22.4s, v22.4s, v20.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v5.4s, v10.4s, v25.4s
++	add	v6.4s, v6.4s, v4.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z31.s, z31.s, z22.s, #12
++	add	v1.4s, v12.4s, v31.4s
++	add	v5.4s, v5.4s, v3.4s
++	xar	z7.s, z7.s, z6.s, #8
++	add	v27.4s, v27.4s, v7.4s
++	xar	z21.s, z21.s, z28.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	add	v1.4s, v1.4s, v2.4s
++	ldr	q2, [sp, 128]
++	xar	z19.s, z19.s, z5.s, #8
++	xar	z23.s, z23.s, z27.s, #7
++	add	v24.4s, v24.4s, v19.4s
++	xar	z29.s, z29.s, z30.s, #7
++	add	v4.4s, v14.4s, v23.4s
++	xar	z20.s, z20.s, z1.s, #8
++	add	v13.4s, v18.4s, v29.4s
++	add	v22.4s, v22.4s, v20.4s
++	xar	z25.s, z25.s, z24.s, #7
++	add	v3.4s, v2.4s, v25.4s
++	add	v4.4s, v4.4s, v28.4s
++	ldp	q28, q2, [sp, 80]
++	xar	z31.s, z31.s, z22.s, #7
++	add	v13.4s, v13.4s, v1.4s
++	add	v3.4s, v3.4s, v6.4s
++	xar	z20.s, z20.s, z4.s, #16
++	add	v2.4s, v2.4s, v31.4s
++	add	v24.4s, v24.4s, v20.4s
++	xar	z19.s, z19.s, z13.s, #16
++	add	v27.4s, v27.4s, v19.4s
++	xar	z21.s, z21.s, z3.s, #16
++	add	v22.4s, v22.4s, v21.4s
++	add	v2.4s, v2.4s, v5.4s
++	ldr	q5, [sp, 112]
++	xar	z23.s, z23.s, z24.s, #12
++	xar	z29.s, z29.s, z27.s, #12
++	add	v28.4s, v28.4s, v29.4s
++	xar	z25.s, z25.s, z22.s, #12
++	xar	z7.s, z7.s, z2.s, #16
++	add	v30.4s, v30.4s, v7.4s
++	add	v5.4s, v5.4s, v25.4s
++	add	v6.4s, v16.4s, v23.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z31.s, z31.s, z30.s, #12
++	add	v1.4s, v12.4s, v31.4s
++	add	v5.4s, v5.4s, v3.4s
++	add	v6.4s, v6.4s, v4.4s
++	xar	z19.s, z19.s, z28.s, #8
++	add	v27.4s, v27.4s, v19.4s
++	add	v1.4s, v1.4s, v2.4s
++	xar	z21.s, z21.s, z5.s, #8
++	add	v22.4s, v22.4s, v21.4s
++	xar	z20.s, z20.s, z6.s, #8
++	add	v24.4s, v24.4s, v20.4s
++	xar	z29.s, z29.s, z27.s, #7
++	add	v13.4s, v17.4s, v29.4s
++	xar	z7.s, z7.s, z1.s, #8
++	add	v30.4s, v30.4s, v7.4s
++	xar	z25.s, z25.s, z22.s, #7
++	add	v3.4s, v10.4s, v25.4s
++	xar	z23.s, z23.s, z24.s, #7
++	add	v4.4s, v0.4s, v23.4s
++	add	v13.4s, v13.4s, v6.4s
++	xar	z31.s, z31.s, z30.s, #7
++	add	v2.4s, v26.4s, v31.4s
++	add	v3.4s, v3.4s, v1.4s
++	add	v4.4s, v4.4s, v5.4s
++	xar	z21.s, z21.s, z13.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	add	v2.4s, v2.4s, v28.4s
++	xar	z19.s, z19.s, z3.s, #16
++	add	v24.4s, v24.4s, v19.4s
++	xar	z7.s, z7.s, z4.s, #16
++	add	v27.4s, v27.4s, v7.4s
++	xar	z29.s, z29.s, z30.s, #12
++	add	v28.4s, v11.4s, v29.4s
++	xar	z20.s, z20.s, z2.s, #16
++	add	v22.4s, v22.4s, v20.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v5.4s, v8.4s, v25.4s
++	xar	z23.s, z23.s, z27.s, #12
++	add	v6.4s, v9.4s, v23.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z31.s, z31.s, z22.s, #12
++	add	v1.4s, v15.4s, v31.4s
++	add	v5.4s, v5.4s, v3.4s
++	add	v6.4s, v6.4s, v4.4s
++	xar	z21.s, z21.s, z28.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	add	v1.4s, v1.4s, v2.4s
++	xar	z19.s, z19.s, z5.s, #8
++	add	v24.4s, v24.4s, v19.4s
++	xar	z7.s, z7.s, z6.s, #8
++	add	v27.4s, v27.4s, v7.4s
++	xar	z29.s, z29.s, z30.s, #7
++	add	v13.4s, v12.4s, v29.4s
++	xar	z20.s, z20.s, z1.s, #8
++	add	v22.4s, v22.4s, v20.4s
++	xar	z25.s, z25.s, z24.s, #7
++	add	v3.4s, v14.4s, v25.4s
++	xar	z23.s, z23.s, z27.s, #7
++	add	v4.4s, v16.4s, v23.4s
++	add	v13.4s, v13.4s, v1.4s
++	xar	z31.s, z31.s, z22.s, #7
++	add	v2.4s, v18.4s, v31.4s
++	add	v3.4s, v3.4s, v6.4s
++	ldr	q6, [sp, 128]
++	xar	z19.s, z19.s, z13.s, #16
++	add	v2.4s, v2.4s, v5.4s
++	add	v27.4s, v27.4s, v19.4s
++	xar	z21.s, z21.s, z3.s, #16
++	add	v4.4s, v4.4s, v28.4s
++	ldr	q5, [sp, 96]
++	xar	z7.s, z7.s, z2.s, #16
++	xar	z29.s, z29.s, z27.s, #12
++	add	v30.4s, v30.4s, v7.4s
++	add	v28.4s, v6.4s, v29.4s
++	xar	z20.s, z20.s, z4.s, #16
++	add	v22.4s, v22.4s, v21.4s
++	add	v24.4s, v24.4s, v20.4s
++	xar	z31.s, z31.s, z30.s, #12
++	add	v1.4s, v15.4s, v31.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z25.s, z25.s, z22.s, #12
++	add	v5.4s, v5.4s, v25.4s
++	xar	z23.s, z23.s, z24.s, #12
++	add	v6.4s, v17.4s, v23.4s
++	add	v1.4s, v1.4s, v2.4s
++	xar	z19.s, z19.s, z28.s, #8
++	add	v27.4s, v27.4s, v19.4s
++	add	v5.4s, v5.4s, v3.4s
++	add	v6.4s, v6.4s, v4.4s
++	xar	z7.s, z7.s, z1.s, #8
++	add	v30.4s, v30.4s, v7.4s
++	xar	z29.s, z29.s, z27.s, #7
++	add	v13.4s, v26.4s, v29.4s
++	ldr	q4, [sp, 112]
++	xar	z21.s, z21.s, z5.s, #8
++	xar	z20.s, z20.s, z6.s, #8
++	add	v22.4s, v22.4s, v21.4s
++	xar	z31.s, z31.s, z30.s, #7
++	add	v13.4s, v13.4s, v6.4s
++	add	v2.4s, v9.4s, v31.4s
++	add	v24.4s, v24.4s, v20.4s
++	xar	z25.s, z25.s, z22.s, #7
++	add	v3.4s, v8.4s, v25.4s
++	xar	z21.s, z21.s, z13.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	add	v2.4s, v2.4s, v28.4s
++	ldr	q28, [sp, 80]
++	xar	z23.s, z23.s, z24.s, #7
++	add	v4.4s, v4.4s, v23.4s
++	xar	z29.s, z29.s, z30.s, #12
++	add	v3.4s, v3.4s, v1.4s
++	xar	z20.s, z20.s, z2.s, #16
++	add	v28.4s, v28.4s, v29.4s
++	add	v22.4s, v22.4s, v20.4s
++	add	v4.4s, v4.4s, v5.4s
++	xar	z19.s, z19.s, z3.s, #16
++	add	v24.4s, v24.4s, v19.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z31.s, z31.s, z22.s, #12
++	add	v1.4s, v10.4s, v31.4s
++	xar	z7.s, z7.s, z4.s, #16
++	add	v27.4s, v27.4s, v7.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v5.4s, v0.4s, v25.4s
++	xar	z21.s, z21.s, z28.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	add	v1.4s, v1.4s, v2.4s
++	xar	z23.s, z23.s, z27.s, #12
++	add	v6.4s, v11.4s, v23.4s
++	add	v5.4s, v5.4s, v3.4s
++	xar	z29.s, z29.s, z30.s, #7
++	add	v13.4s, v15.4s, v29.4s
++	xar	z20.s, z20.s, z1.s, #8
++	add	v22.4s, v22.4s, v20.4s
++	add	v6.4s, v6.4s, v4.4s
++	xar	z19.s, z19.s, z5.s, #8
++	add	v24.4s, v24.4s, v19.4s
++	add	v13.4s, v13.4s, v1.4s
++	xar	z31.s, z31.s, z22.s, #7
++	add	v2.4s, v12.4s, v31.4s
++	xar	z7.s, z7.s, z6.s, #8
++	add	v27.4s, v27.4s, v7.4s
++	xar	z25.s, z25.s, z24.s, #7
++	add	v3.4s, v16.4s, v25.4s
++	xar	z19.s, z19.s, z13.s, #16
++	add	v2.4s, v2.4s, v5.4s
++	xar	z23.s, z23.s, z27.s, #7
++	add	v27.4s, v27.4s, v19.4s
++	add	v4.4s, v17.4s, v23.4s
++	add	v3.4s, v3.4s, v6.4s
++	xar	z7.s, z7.s, z2.s, #16
++	add	v30.4s, v30.4s, v7.4s
++	xar	z29.s, z29.s, z27.s, #12
++	add	v4.4s, v4.4s, v28.4s
++	add	v28.4s, v14.4s, v29.4s
++	xar	z21.s, z21.s, z3.s, #16
++	add	v22.4s, v22.4s, v21.4s
++	xar	z31.s, z31.s, z30.s, #12
++	add	v1.4s, v10.4s, v31.4s
++	xar	z20.s, z20.s, z4.s, #16
++	add	v24.4s, v24.4s, v20.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z25.s, z25.s, z22.s, #12
++	add	v5.4s, v18.4s, v25.4s
++	add	v1.4s, v1.4s, v2.4s
++	xar	z23.s, z23.s, z24.s, #12
++	add	v6.4s, v26.4s, v23.4s
++	xar	z19.s, z19.s, z28.s, #8
++	add	v27.4s, v27.4s, v19.4s
++	add	v5.4s, v5.4s, v3.4s
++	xar	z7.s, z7.s, z1.s, #8
++	add	v30.4s, v30.4s, v7.4s
++	add	v6.4s, v6.4s, v4.4s
++	xar	z29.s, z29.s, z27.s, #7
++	add	v13.4s, v9.4s, v29.4s
++	xar	z21.s, z21.s, z5.s, #8
++	add	v22.4s, v22.4s, v21.4s
++	xar	z31.s, z31.s, z30.s, #7
++	add	v2.4s, v11.4s, v31.4s
++	xar	z20.s, z20.s, z6.s, #8
++	add	v24.4s, v24.4s, v20.4s
++	add	v13.4s, v13.4s, v6.4s
++	ldp	q6, q3, [sp, 80]
++	xar	z25.s, z25.s, z22.s, #7
++	xar	z23.s, z23.s, z24.s, #7
++	add	v2.4s, v2.4s, v28.4s
++	xar	z21.s, z21.s, z13.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	add	v4.4s, v3.4s, v23.4s
++	add	v3.4s, v0.4s, v25.4s
++	xar	z20.s, z20.s, z2.s, #16
++	add	v22.4s, v22.4s, v20.4s
++	xar	z29.s, z29.s, z30.s, #12
++	add	v4.4s, v4.4s, v5.4s
++	add	v3.4s, v3.4s, v1.4s
++	ldp	q5, q1, [sp, 112]
++	xar	z31.s, z31.s, z22.s, #12
++	xar	z7.s, z7.s, z4.s, #16
++	add	v27.4s, v27.4s, v7.4s
++	xar	z19.s, z19.s, z3.s, #16
++	add	v24.4s, v24.4s, v19.4s
++	add	v28.4s, v1.4s, v29.4s
++	add	v1.4s, v8.4s, v31.4s
++	xar	z23.s, z23.s, z27.s, #12
++	add	v6.4s, v6.4s, v23.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v5.4s, v5.4s, v25.4s
++	add	v28.4s, v28.4s, v13.4s
++	add	v1.4s, v1.4s, v2.4s
++	add	v6.4s, v6.4s, v4.4s
++	add	v5.4s, v5.4s, v3.4s
++	xar	z21.s, z21.s, z28.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	xar	z20.s, z20.s, z1.s, #8
++	add	v22.4s, v22.4s, v20.4s
++	xar	z7.s, z7.s, z6.s, #8
++	add	v27.4s, v27.4s, v7.4s
++	xar	z19.s, z19.s, z5.s, #8
++	add	v24.4s, v24.4s, v19.4s
++	xar	z29.s, z29.s, z30.s, #7
++	add	v13.4s, v10.4s, v29.4s
++	xar	z31.s, z31.s, z22.s, #7
++	add	v2.4s, v15.4s, v31.4s
++	xar	z23.s, z23.s, z27.s, #7
++	add	v4.4s, v26.4s, v23.4s
++	xar	z25.s, z25.s, z24.s, #7
++	add	v3.4s, v17.4s, v25.4s
++	add	v13.4s, v13.4s, v1.4s
++	add	v2.4s, v2.4s, v5.4s
++	add	v4.4s, v4.4s, v28.4s
++	add	v3.4s, v3.4s, v6.4s
++	xar	z19.s, z19.s, z13.s, #16
++	add	v27.4s, v27.4s, v19.4s
++	xar	z7.s, z7.s, z2.s, #16
++	add	v30.4s, v30.4s, v7.4s
++	xar	z20.s, z20.s, z4.s, #16
++	add	v24.4s, v24.4s, v20.4s
++	xar	z21.s, z21.s, z3.s, #16
++	add	v22.4s, v22.4s, v21.4s
++	xar	z29.s, z29.s, z27.s, #12
++	add	v28.4s, v16.4s, v29.4s
++	xar	z31.s, z31.s, z30.s, #12
++	add	v1.4s, v8.4s, v31.4s
++	xar	z23.s, z23.s, z24.s, #12
++	add	v6.4s, v9.4s, v23.4s
++	xar	z25.s, z25.s, z22.s, #12
++	add	v5.4s, v12.4s, v25.4s
++	add	v28.4s, v28.4s, v13.4s
++	add	v1.4s, v1.4s, v2.4s
++	add	v6.4s, v6.4s, v4.4s
++	add	v5.4s, v5.4s, v3.4s
++	ldr	q3, [sp, 112]
++	xar	z19.s, z19.s, z28.s, #8
++	xar	z7.s, z7.s, z1.s, #8
++	xar	z20.s, z20.s, z6.s, #8
++	add	v24.4s, v24.4s, v20.4s
++	xar	z21.s, z21.s, z5.s, #8
++	add	v22.4s, v22.4s, v21.4s
++	add	v27.4s, v27.4s, v19.4s
++	add	v30.4s, v30.4s, v7.4s
++	xar	z23.s, z23.s, z24.s, #7
++	add	v4.4s, v18.4s, v23.4s
++	xar	z25.s, z25.s, z22.s, #7
++	add	v3.4s, v3.4s, v25.4s
++	xar	z29.s, z29.s, z27.s, #7
++	add	v13.4s, v11.4s, v29.4s
++	xar	z31.s, z31.s, z30.s, #7
++	add	v4.4s, v4.4s, v5.4s
++	add	v3.4s, v3.4s, v1.4s
++	ldp	q2, q5, [sp, 80]
++	ldr	q1, [sp, 128]
++	xar	z7.s, z7.s, z4.s, #16
++	xar	z19.s, z19.s, z3.s, #16
++	add	v2.4s, v2.4s, v31.4s
++	add	v24.4s, v24.4s, v19.4s
++	add	v13.4s, v13.4s, v6.4s
++	add	v27.4s, v27.4s, v7.4s
++	add	v2.4s, v2.4s, v28.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v5.4s, v5.4s, v25.4s
++	xar	z21.s, z21.s, z13.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	xar	z23.s, z23.s, z27.s, #12
++	add	v6.4s, v1.4s, v23.4s
++	ldr	q1, [sp, 144]
++	xar	z20.s, z20.s, z2.s, #16
++	add	v5.4s, v5.4s, v3.4s
++	xar	z29.s, z29.s, z30.s, #12
++	add	v22.4s, v22.4s, v20.4s
++	add	v28.4s, v14.4s, v29.4s
++	add	v6.4s, v6.4s, v4.4s
++	xar	z19.s, z19.s, z5.s, #8
++	add	v24.4s, v24.4s, v19.4s
++	xar	z31.s, z31.s, z22.s, #12
++	add	v1.4s, v1.4s, v31.4s
++	add	v28.4s, v28.4s, v13.4s
++	xar	z7.s, z7.s, z6.s, #8
++	add	v27.4s, v27.4s, v7.4s
++	xar	z25.s, z25.s, z24.s, #7
++	add	v26.4s, v26.4s, v25.4s
++	add	v1.4s, v1.4s, v2.4s
++	xar	z21.s, z21.s, z28.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	xar	z23.s, z23.s, z27.s, #7
++	add	v9.4s, v9.4s, v23.4s
++	add	v26.4s, v26.4s, v6.4s
++	xar	z20.s, z20.s, z1.s, #8
++	add	v22.4s, v22.4s, v20.4s
++	xar	z29.s, z29.s, z30.s, #7
++	add	v8.4s, v8.4s, v29.4s
++	add	v9.4s, v9.4s, v28.4s
++	xar	z21.s, z21.s, z26.s, #16
++	xar	z31.s, z31.s, z22.s, #7
++	add	v22.4s, v22.4s, v21.4s
++	add	v10.4s, v10.4s, v31.4s
++	add	v8.4s, v8.4s, v1.4s
++	xar	z20.s, z20.s, z9.s, #16
++	ldr	q1, [sp, 144]
++	xar	z25.s, z25.s, z22.s, #12
++	add	v10.4s, v10.4s, v5.4s
++	add	v15.4s, v15.4s, v25.4s
++	xar	z19.s, z19.s, z8.s, #16
++	add	v24.4s, v24.4s, v20.4s
++	add	v27.4s, v27.4s, v19.4s
++	xar	z7.s, z7.s, z10.s, #16
++	add	v30.4s, v30.4s, v7.4s
++	add	v13.4s, v15.4s, v26.4s
++	xar	z23.s, z23.s, z24.s, #12
++	ldp	q2, q5, [sp, 80]
++	xar	z29.s, z29.s, z27.s, #12
++	xar	z31.s, z31.s, z30.s, #12
++	add	v17.4s, v17.4s, v29.4s
++	add	v28.4s, v1.4s, v31.4s
++	xar	z21.s, z21.s, z13.s, #8
++	add	v11.4s, v11.4s, v23.4s
++	add	v22.4s, v22.4s, v21.4s
++	add	v17.4s, v17.4s, v8.4s
++	add	v28.4s, v28.4s, v10.4s
++	add	v11.4s, v11.4s, v9.4s
++	xar	z25.s, z25.s, z22.s, #7
++	add	v15.4s, v5.4s, v25.4s
++	xar	z19.s, z19.s, z17.s, #8
++	add	v27.4s, v27.4s, v19.4s
++	xar	z7.s, z7.s, z28.s, #8
++	add	v30.4s, v30.4s, v7.4s
++	xar	z20.s, z20.s, z11.s, #8
++	add	v24.4s, v24.4s, v20.4s
++	add	v15.4s, v15.4s, v28.4s
++	ldp	q28, q1, [sp, 112]
++	xar	z29.s, z29.s, z27.s, #7
++	xar	z31.s, z31.s, z30.s, #7
++	xar	z23.s, z23.s, z24.s, #7
++	add	v10.4s, v2.4s, v29.4s
++	add	v12.4s, v12.4s, v23.4s
++	xar	z19.s, z19.s, z15.s, #16
++	add	v26.4s, v1.4s, v31.4s
++	add	v24.4s, v24.4s, v19.4s
++	add	v11.4s, v10.4s, v11.4s
++	add	v12.4s, v12.4s, v13.4s
++	add	v26.4s, v26.4s, v17.4s
++	xar	z25.s, z25.s, z24.s, #12
++	add	v18.4s, v18.4s, v25.4s
++	xar	z21.s, z21.s, z11.s, #16
++	add	v30.4s, v30.4s, v21.4s
++	xar	z7.s, z7.s, z12.s, #16
++	add	v27.4s, v27.4s, v7.4s
++	xar	z20.s, z20.s, z26.s, #16
++	add	v22.4s, v22.4s, v20.4s
++	add	v18.4s, v18.4s, v15.4s
++	xar	z29.s, z29.s, z30.s, #12
++	add	v16.4s, v16.4s, v29.4s
++	xar	z23.s, z23.s, z27.s, #12
++	add	v14.4s, v14.4s, v23.4s
++	xar	z31.s, z31.s, z22.s, #12
++	add	v17.4s, v28.4s, v31.4s
++	xar	z19.s, z19.s, z18.s, #8
++	add	v24.4s, v24.4s, v19.4s
++	add	v16.4s, v16.4s, v11.4s
++	add	v14.4s, v14.4s, v12.4s
++	add	v17.4s, v17.4s, v26.4s
++	xar	z25.s, z25.s, z24.s, #7
++	xar	z21.s, z21.s, z16.s, #8
++	add	v30.4s, v30.4s, v21.4s
++	xar	z7.s, z7.s, z14.s, #8
++	add	v27.4s, v27.4s, v7.4s
++	xar	z20.s, z20.s, z17.s, #8
++	add	v22.4s, v22.4s, v20.4s
++	eor	v25.16b, v25.16b, v21.16b
++	xar	z29.s, z29.s, z30.s, #7
++	eor	v1.16b, v24.16b, v16.16b
++	xar	z23.s, z23.s, z27.s, #7
++	eor	v30.16b, v30.16b, v18.16b
++	xar	z31.s, z31.s, z22.s, #7
++	eor	v29.16b, v29.16b, v19.16b
++	eor	v23.16b, v23.16b, v20.16b
++	eor	v22.16b, v22.16b, v14.16b
++	eor	v28.16b, v31.16b, v7.16b
++	eor	v27.16b, v27.16b, v17.16b
++	bne	.L5
++	mov	v13.16b, v30.16b
++	mov	v15.16b, v27.16b
++	mov	v26.16b, v22.16b
++	ldp	d8, d9, [sp, 16]
++	ldp	d10, d11, [sp, 32]
++.L2:
++	trn1	v24.4s, v15.4s, v13.4s
++	trn1	v27.4s, v29.4s, v28.4s
++	trn1	v31.4s, v26.4s, v1.4s
++	trn2	v15.4s, v15.4s, v13.4s
++	trn1	v30.4s, v25.4s, v23.4s
++	trn2	v29.4s, v29.4s, v28.4s
++	trn2	v26.4s, v26.4s, v1.4s
++	trn2	v25.4s, v25.4s, v23.4s
++	zip1	v23.2d, v31.2d, v24.2d
++	zip2	v31.2d, v31.2d, v24.2d
++	zip1	v28.2d, v26.2d, v15.2d
++	zip1	v24.2d, v30.2d, v27.2d
++	zip2	v26.2d, v26.2d, v15.2d
++	zip2	v30.2d, v30.2d, v27.2d
++	zip1	v27.2d, v25.2d, v29.2d
++	zip2	v25.2d, v25.2d, v29.2d
++	stp	q23, q24, [x10]
++	stp	q31, q30, [x10, 64]
++	stp	q28, q27, [x10, 32]
++	stp	q26, q25, [x10, 96]
++	ldp	x29, x30, [sp]
++	ldp	d12, d13, [sp, 48]
++	ldp	d14, d15, [sp, 64]
++	addvl	sp, sp, #2
++	add	sp, sp, 160
++	ret
++	.size	zfs_blake3_hash4_sve2, .-zfs_blake3_hash4_sve2
++
++	.aeabi_subsection aeabi_feature_and_bits, optional, ULEB128
++	.aeabi_attribute Tag_Feature_BTI, 0
++	.aeabi_attribute Tag_Feature_PAC, 0
++	.aeabi_attribute Tag_Feature_GCS, 0
++
++/* Mark the stack non-executable. */
++#ifdef __ELF__
++	.section .note.GNU-stack,"",%progbits
++#endif
++
++#endif

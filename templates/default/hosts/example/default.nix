@@ -1,0 +1,45 @@
+# One machine. Everything here is ordinary NixOS; `sketch.*` holds the
+# choices that Sketch leaves to you, and `sketch.lib` has helpers for them.
+{ pkgs, sketch, ... }:
+{
+  imports = [ ./hardware.nix ];
+
+  networking.hostName = "example";
+  # 8 hex digits, different on every machine: head -c4 /dev/urandom | od -A none -t x4
+  networking.hostId = "00000000";
+
+  # Disks and their layout. All data on them is erased at installation.
+  #   sketch.lib.zfs.single "/dev/disk/by-id/..."
+  #   sketch.lib.zfs.mirror [ a b ]          sketch.lib.zfs.stripe [ a b ]
+  #   sketch.lib.zfs.raidz 2 [ a b c d ]
+  #   sketch.lib.zfs.pool [ (sketch.lib.zfs.vdev.mirror [ a b ]) (sketch.lib.zfs.vdev.mirror [ c d ]) ]
+  sketch.storage = sketch.lib.zfs.single "/dev/disk/by-id/nvme-CHANGE-ME";
+
+  sketch.users = {
+    alice = sketch.lib.admin {
+      description = "Alice";
+      keys = [ ]; # "ssh-mldsa44-ed25519 AAAA..." from ssh-keygen -t mldsa44-ed25519
+      packages = [ ]; # for alice only
+      home = { ... }: {
+        # home-manager settings for alice, on top of the Sketch home.
+      };
+    };
+    # guest = sketch.lib.guest { };
+  };
+
+  # Software for every account.
+  sketch.packages = with pkgs; [ ];
+
+  # sketch.mobile.enable = true;          # a machine with a battery
+  # sketch.timeZone = "Europe/Berlin";    # default: follow the location
+  # sketch.honeypot.enable = false;       # default: Cowrie on port 22
+  # sketch.storage.usbUnlock.enable = true;
+
+  # Pull this repository and switch to it automatically:
+  # services.comin = {
+  #   enable = true;
+  #   remotes = [ { name = "origin"; url = "https://github.com/you/machines"; branches.main.name = "main"; } ];
+  # };
+
+  system.stateVersion = "26.11";
+}

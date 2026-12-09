@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Walter McKelvie <walt@mckelvie.org>
+Date: Sun, 25 Oct 2026 15:16:22 -0400
+Subject: [PATCH] Linux: fix zfs_sha256_available() on ARM CPUs that also have
+ SHA-512
+
+ID_AA64ISAR0_EL1.SHA2 is 0b0001 when SHA-256 is implemented and 0b0010
+when SHA-256 and SHA-512 both are. zfs_sha256_available() tested bit 0
+of the field, so on every CPU that also implements SHA-512, which
+includes Apple silicon and recent Cortex and Neoverse cores, it reported
+SHA-256 as absent. The sha256 armv8-ce implementation was then never
+listed and the slower NEON variant was the fastest available, while
+zfs_sha512_impl correctly offered armv8-ce on the same CPU.
+
+Treat any nonzero field value as SHA-256 present, matching the kernel's
+HWCAP_SHA2 logic. FreeBSD and userspace use HWCAP and were already
+correct.
+
+Reviewed-by: Tino Reichardt <milky-zfs@mcmilk.de>
+Reviewed-by: Rob Norris <rob.norris@truenas.com>
+Reviewed-by: Alexander Motin <alexander.motin@TrueNAS.com>
+Signed-off-by: Walter McKelvie <walt@mckelvie.org>
+Closes #19536
+(cherry picked from commit b7cddd96f81ccca2b7e3d82311225e27deb52eab)
+---
+ include/os/linux/kernel/linux/simd_aarch64.h | 17 +++++++++++------
+ 1 file changed, 11 insertions(+), 6 deletions(-)
+
+diff --git a/include/os/linux/kernel/linux/simd_aarch64.h b/include/os/linux/kernel/linux/simd_aarch64.h
+index f1df4913c..d0779d3df 100644
+--- a/include/os/linux/kernel/linux/simd_aarch64.h
++++ b/include/os/linux/kernel/linux/simd_aarch64.h
+@@ -228,8 +228,13 @@ kfpu_end(void)
+ static inline boolean_t
+ zfs_neon_available(void)
+ {
+-	unsigned long ftr = ((get_ftr(ID_AA64PFR0_EL1)) >> 16) & 0xf;
+-	return (ftr == 0 || ftr == 1);
++	unsigned long ftr = ((get_ftr(ID_AA64PFR0_EL1)) >> 20) & 0xf;
++
++	/*
++	 * ID_AA64PFR0_EL1.AdvSIMD is a signed field: 0b1111 means not
++	 * implemented, and any non-negative value means implemented.
++	 */
++	return (ftr < 0x8);
+ }
+ 
+ /*
+@@ -238,8 +243,8 @@ zfs_neon_available(void)
+ static inline boolean_t
+ zfs_sha256_available(void)
+ {
+-	unsigned long ftr = ((get_ftr(ID_AA64ISAR0_EL1)) >> 12) & 0x3;
+-	return (ftr & 0x1);
++	unsigned long ftr = ((get_ftr(ID_AA64ISAR0_EL1)) >> 12) & 0xf;
++	return (ftr >= 1);
+ }
+ 
+ /*
+@@ -248,8 +253,8 @@ zfs_sha256_available(void)
+ static inline boolean_t
+ zfs_sha512_available(void)
+ {
+-	unsigned long ftr = ((get_ftr(ID_AA64ISAR0_EL1)) >> 12) & 0x3;
+-	return (ftr & 0x2);
++	unsigned long ftr = ((get_ftr(ID_AA64ISAR0_EL1)) >> 12) & 0xf;
++	return (ftr >= 2);
+ }
+ 
+ /*
