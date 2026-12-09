@@ -45,6 +45,12 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    sketch-eye-saver = {
+      url = "github:SketchLinux/sketch-eye-saver";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
+
     # Modules for single machine models, imported by the platform rules of
     # hardware/platforms.toml.
     nixos-hardware = {

@@ -481,6 +481,7 @@
         "nixos-hardware": "nixos-hardware",
         "nixpkgs": "nixpkgs_5",
         "sketch-control-panel": "sketch-control-panel",
+        "sketch-eye-saver": "sketch-eye-saver",
         "sketch-installer": "sketch-installer",
         "sketch-plymouth": "sketch-plymouth",
         "vicinae": "vicinae"
@@ -503,6 +504,29 @@
       "original": {
         "owner": "SketchLinux",
         "repo": "sketch-control-panel",
+        "type": "github"
+      }
+    },
+    "sketch-eye-saver": {
+      "inputs": {
+        "home-manager": [
+          "home-manager"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796838247,
+        "narHash": "sha256-/oYCDfFcbrq9rMpOiyCP9BvawRcrsBIg733H0Xrpe4E=",
+        "owner": "SketchLinux",
+        "repo": "sketch-eye-saver",
+        "rev": "c2c601bdb28d57beea0f3e8b56b48ceaf5d1c9ea",
+        "type": "github"
+      },
+      "original": {
+        "owner": "SketchLinux",
+        "repo": "sketch-eye-saver",
         "type": "github"
       }
     },
