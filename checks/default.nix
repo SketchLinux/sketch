@@ -341,11 +341,59 @@ let
       machine.succeed("test -s /etc/machine-id")
     '';
   };
+  # The icon theme of DankMaterialShell (modules/home/icons.nix): Papirus is
+  # chosen while no theme is chosen, and nothing else is touched.
+  icon-theme =
+    let
+      choose = import ../modules/home/choose-icon-theme.nix { inherit pkgs; };
+      papirus = pkgs.papirus-icon-theme;
+    in
+    pkgs.runCommand "sketch-icon-theme" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      set -eu
+      run() { ${lib.getExe choose} "$1"; }
+
+      echo '{"iconThemeDark":"System Default","iconThemeLight":"System Default","bar":1}' > unset.json
+      run unset.json
+      jq -e '.iconThemePerMode and .iconThemeLight == "Papirus-Light"
+        and .iconThemeDark == "Papirus-Dark" and .bar == 1' unset.json
+
+      echo '{"bar":1}' > absent.json
+      run absent.json
+      jq -e '.iconThemeLight == "Papirus-Light"' absent.json
+
+      echo '{"iconThemeDark":"kora","iconThemeLight":"System Default"}' > chosen.json
+      cp chosen.json chosen.before
+      run chosen.json
+      cmp chosen.json chosen.before
+
+      run missing.json
+      test ! -e missing.json
+
+      echo '{"bar":1}' > target.json
+      ln -s target.json linked.json
+      run linked.json
+      jq -e 'has("iconThemeLight") | not' target.json
+
+      echo 'not json' > broken.json
+      run broken.json
+      test "$(cat broken.json)" = "not json"
+
+      # The tray names that showed placeholders resolve in the themes chosen.
+      for theme in Papirus-Light Papirus-Dark; do
+        for name in steam_tray_mono keepassxc-monochrome-light input-keyboard-symbolic \
+          org.telegram.desktop-attention-symbolic; do
+          test -n "$(find -L ${papirus}/share/icons/$theme ${papirus}/share/icons/Papirus \
+            -name "$name.*" | head -1)" || { echo "$theme lacks $name"; exit 1; }
+        done
+      done
+      touch $out
+    '';
 in
 lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
   vm-raid10 = vm;
   vm-installer-kiosk = kiosk;
   vm-install = import ./install.nix { inherit self pkgs; };
+  inherit icon-theme;
 }
 // lib.mapAttrs (_: c: c.check) (lib.filterAttrs (_: c: c.system == system) hardwareChecks)
 // lib.mapAttrs' (
