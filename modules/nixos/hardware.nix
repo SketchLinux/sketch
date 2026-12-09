@@ -31,12 +31,10 @@ let
     lib.mkIf (lib.elem rule.key applied) (
       lib.mkMerge (
         [ rule.settings ]
-        ++ map (q: q.settings) rule.quirks
         ++ lib.optional (rule.packages != [ ]) { environment.systemPackages = packagesOf rule.packages; }
         ++ lib.optional (rule.graphics_packages != [ ]) {
           hardware.graphics.extraPackages = packagesOf rule.graphics_packages;
         }
-        ++ lib.optional (rule.firmware != [ ]) { hardware.firmware = packagesOf rule.firmware; }
         ++ lib.optional (rule.nvidia_package != null) {
           hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.${rule.nvidia_package};
         }
@@ -84,9 +82,7 @@ in
         {
           graphics = entries selection.graphics;
           accelerators = entries selection.accelerators;
-          platforms = lib.filter (id: id != null) (
-            map (e: if e.rule == null then null else e.rule.id) selection.platforms
-          );
+          platforms = map (r: r.id) selection.platforms;
         };
       defaultText = lib.literalMD "the rules chosen from `hardware.facter.report`";
       description = "The hardware rules that apply to this machine, per device and for the machine.";

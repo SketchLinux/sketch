@@ -1,65 +1,81 @@
 # Hardware rules
 
 These tables tell Sketch which drivers and settings a machine needs. A
-machine gets them from its nixos-facter report (`hardware.facter.reportPath`):
+machine gets them from its nixos-facter report (`hardware.facter.reportPath`),
+and the Sketch installer shows the same rules on its Kernel sheet.
 
 | Table | Applies to | Rules that apply |
 |---|---|---|
-| `graphics.toml` | each GPU | the matching rule with the highest priority |
-| `accelerators.toml` | each NPU or other accelerator | the matching rule with the highest priority |
-| `platforms.toml` | the machine (SMBIOS data) | in each `group`, the matching rule with the highest priority |
+| `graphics.toml` | each GPU: PCI base class `03`, or a devicetree GPU | one per device |
+| `accelerators.toml` | each NPU: PCI base class `11` or `12`, or a devicetree NPU | one per device |
+| `platforms.toml` | the machine: SMBIOS model, chassis, PCI devices present | every rule that matches |
 
-A rule with `free = false` applies only when the host sets
-`sketch.drivers.nonfree = true`, or when the rule has `required = true`
-(the hardware has no free driver). Otherwise the device gets the free rule
-with the next priority, if one matches. Without a report, no rule applies.
+The format is the format of the installer, `docs/hardware-rules.md` in
+[sketch-installer](https://github.com/SketchLinux/sketch-installer). Sketch
+reads the same keys, and a few more that only Sketch uses (below). Unknown
+keys are an error.
 
-## Fields of a rule
-
-| Field | | |
-|---|---|---|
-| `id` | string | unique in the table |
-| `description` | string | what the rule installs, for people |
-| `priority` | integer | the higher one wins |
-| `free` | boolean | `false` for proprietary software |
-| `required` | boolean | default `false`; the rule applies even if `sketch.drivers.nonfree` is `false` |
-| `group` | string | platforms only; default: the `id` |
-| `integrated` | boolean | graphics only; default `false`; the GPU is part of the CPU (for PRIME offload) |
-| `match` | table | see below; every key in it must match |
-| `settings` | table | NixOS option values, for example `hardware.graphics.enable = true` |
-| `packages` | list of strings | nixpkgs attribute names, for `environment.systemPackages` |
-| `graphics_packages` | list of strings | nixpkgs attribute names, for `hardware.graphics.extraPackages` |
-| `firmware` | list of strings | nixpkgs attribute names, for `hardware.firmware` |
-| `nvidia_package` | string | a name in `nvidiaPackages` of the kernel, for `hardware.nvidia.package` |
-| `nixos_hardware` | string | platforms only, free rules only: a module of nixos-hardware (`nixosModules.<name>`) |
-| `quirks` | list of tables | each with a `reason` (string) and `settings`; for workarounds |
-
-## Match keys
-
-For a device (graphics, accelerators, and `has_device` of a platform):
+## Device rules: `graphics.toml` and `accelerators.toml`
 
 | Key | | |
 |---|---|---|
-| `class` | list of strings | hexadecimal prefixes of the PCI class and subclass, for example `"03"` (display) or `"0380"` |
-| `vendor` | integer | PCI vendor ID |
-| `device` | list of integers | PCI device IDs |
-| `device_ranges` | list of `[first, last]` | ranges of PCI device IDs, both included |
-| `compatible` | list of strings | devicetree compatible strings, read from the `of:` module alias of the device |
+| `id` | required | the name of the rule |
+| `sets` | required | what the rule sets up, in a few words |
+| `match` | required | which devices the rule applies to |
+| `free` | default `true` | `false` for a rule that installs proprietary software |
+| `priority` | default `0` | the higher one wins |
+| `required` | default `false` | the device works only with this rule |
+| `package` | non-free rules | what is installed, in words |
 
-For a machine (platforms):
+`match`: every key that is set must match, and one of `vendor`, `devices`,
+`class` or `compatible` must be set.
+
+| Key | |
+|---|---|
+| `vendor` | PCI vendor ID, in hex (`"10de"`) |
+| `devices` | PCI device IDs, in hex; any one of them |
+| `device_min`, `device_max` | the lowest and highest PCI device ID, in hex, both included |
+| `class` | prefixes of the four-digit hex class and subclass (`"03"`, `"0302"`) |
+| `compatible` | devicetree compatible strings, as globs (`"qcom,adreno*"`) |
+
+The rule for a device: when the matching rule with the highest priority is
+`required`, it applies. Otherwise, with `sketch.drivers.nonfree = true;`, the
+highest non-free rule applies if one matches; else the highest free rule.
+
+## Platform rules: `platforms.toml`
+
+Platform rules are free; every rule that matches applies.
 
 | Key | | |
 |---|---|---|
-| `system_vendor` | list of strings | SMBIOS system manufacturer, equal to one of them |
-| `product_name` | list of strings | SMBIOS system product, equal to one of them |
-| `product_name_prefix` | list of strings | SMBIOS system product, starts with one of them |
-| `board_name` | list of strings | SMBIOS board product, equal to one of them |
-| `chassis_type` | list of integers | SMBIOS chassis type, for example 3 desktop, 10 notebook, 30 tablet, 31 convertible, 32 detachable |
-| `has_device` | table | the machine has a device that matches this device match |
+| `id` | required | the name of the rule |
+| `sets` | required | what the rule sets up, in a few words |
+| `match` | required | which machines the rule applies to |
+| `reason` | | why a workaround is necessary |
+| `nixos_hardware` | | a module of nixos-hardware (`nixosModules.<name>`) |
+
+`match`: every key that is set must match.
+
+| Key | |
+|---|---|
+| `vendor` | a glob on the SMBIOS system manufacturer |
+| `product` | a glob on the SMBIOS system product |
+| `chassis` | SMBIOS chassis types, in lower case as the SMBIOS specification names them (`desktop`, `laptop`, `notebook`, `tablet`, `convertible`, `detachable`) |
+| `pci` | PCI IDs as `vendor:device` in hex; any one of them present |
+
+## Keys that only Sketch reads
+
+| Key | Tables | |
+|---|---|---|
+| `settings` | all | NixOS option values, for example `hardware.graphics.enable = true` |
+| `packages` | all | nixpkgs attribute names, for `environment.systemPackages` |
+| `graphics_packages` | device rules | nixpkgs attribute names, for `hardware.graphics.extraPackages` |
+| `nvidia_package` | device rules | a name in `nvidiaPackages` of the kernel, for `hardware.nvidia.package` |
+| `integrated` | device rules | the GPU is part of the CPU; with an NVIDIA rule, Sketch sets up PRIME offload |
 
 ## nixos-hardware modules
 
 NixOS reads `imports` before it reads the report, so `sketch.lib.mkHosts`
-imports the nixos-hardware module of a platform rule from the `facter.json`
-next to the host file. With `sketch.lib.mkSystem`, import them yourself:
-`imports = sketch.lib.hardware.platformModules ./facter.json;`.
+imports the nixos-hardware modules of the platform rules from the
+`facter.json` next to the host file. With `sketch.lib.mkSystem`, import them
+yourself: `imports = sketch.lib.hardware.platformModules ./facter.json;`.

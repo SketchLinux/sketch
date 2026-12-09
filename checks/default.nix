@@ -174,7 +174,7 @@ let
       config:
       platforms config == [
         "asus-rog"
-        "strix-halo-panel"
+        "strix-halo-display"
         "tablet"
       ]
       && chosen config "graphics" == [ "amdgpu-apu" ]
