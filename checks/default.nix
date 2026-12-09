@@ -253,6 +253,41 @@ let
       };
   };
 
+  # The kiosk of the installer image in a VM: cage runs in an active local
+  # logind session of the user installer on seat0, and sudo lets that user
+  # run the helper and nothing else.
+  kiosk = pkgs.testers.runNixOSTest {
+    name = "sketch-installer-kiosk";
+    nodes.machine =
+      { pkgs, ... }:
+      {
+        imports = [
+          (import ../modules/installer/kiosk.nix {
+            inputs = self.inputs // {
+              inherit self;
+            };
+          })
+        ];
+        sketch.installer.helper = pkgs.writeShellScript "sketch-installer-helper" "id -u";
+        virtualisation.memorySize = 1024;
+      };
+    testScript =
+      { nodes, ... }:
+      ''
+        machine.wait_for_unit("cage-tty1.service")
+        machine.wait_until_succeeds("loginctl list-sessions --no-legend | grep -w installer")
+        session = machine.succeed(
+            "loginctl list-sessions --no-legend | awk '$3 == \"installer\" { print $1 }'"
+        ).strip()
+        for key, value in [("Active", "yes"), ("Remote", "no"), ("Seat", "seat0")]:
+            machine.succeed(f"test \"$(loginctl show-session {session} -p {key} --value)\" = {value}")
+        machine.succeed(
+            "test \"$(runuser -u installer -- sudo -n ${nodes.machine.sketch.installer.helper})\" = 0"
+        )
+        machine.fail("runuser -u installer -- sudo -n true")
+      '';
+  };
+
   # Install a RAID 10 (two mirrors) on four virtual disks, boot, and reboot
   # once. The pool key stays in a file that the test puts into the initrd, so
   # that no prompt waits.
@@ -291,7 +326,10 @@ let
     '';
   };
 in
-lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
+lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
+  vm-raid10 = vm;
+  vm-installer-kiosk = kiosk;
+}
 // lib.mapAttrs (_: c: c.check) (lib.filterAttrs (_: c: c.system == system) hardwareChecks)
 // lib.mapAttrs' (
   name: storage: lib.nameValuePair "eval-${name}" (evaluates name (toplevel storage { }))
@@ -369,6 +407,7 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
     let
       inherit (self.nixosConfigurations."installer-${system}") config;
       rules = lib.filter (r: lib.elem "installer" (r.users or [ ])) config.security.sudo.extraRules;
+      cage = config.systemd.services.cage-tty1.serviceConfig;
     in
     assert lib.assertMsg (
       config.services.cage.user == "installer"
@@ -378,6 +417,12 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 { vm-raid10 = vm; }
           (toString config.sketch.installer.helper)
         ]
     ) "the installer user has more than the helper";
+    # A logind session on tty1, so that polkit lets the user power off.
+    assert lib.assertMsg (
+      cage.TTYPath == "/dev/tty1"
+      && cage.PAMName == "cage"
+      && config.security.pam.services.cage.rules.session.systemd.enable
+    ) "the kiosk does not run in a logind session on tty1";
     evaluates "installer-image" self.packages.${system}.installer-image;
 
   reject-negative-snapshots = rejects "negative-snapshots" layouts.single {
