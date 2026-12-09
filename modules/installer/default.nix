@@ -1,8 +1,6 @@
 # The live installer image. It boots the Sketch kernel with ZFS and starts the
-# installer (sketch.installer.package) full screen in cage on tty1, as the
-# only program. The installer runs as the user `installer`, an ordinary user
-# without sudo. That user may run one program as root: the installer helper
-# (sketch.installer.helper), with `sudo -n <helper> ...`. The helper does
+# installer full screen as the only program (kiosk.nix): as the ordinary user
+# `installer`, who may run only the installer helper as root. The helper does
 # the work that needs root (the hardware report, the disks, the install).
 #
 #   * tty2 to tty6 (Ctrl+Alt+F2 ...) have a text console, logged in as
@@ -25,25 +23,6 @@
 let
   inherit (pkgs.stdenv.hostPlatform) system;
   cfg = config.sketch.installer;
-
-  # The installer repository gives a package.nix for pkgs.callPackage.
-  installerFile = "${inputs.sketch-installer}/package.nix";
-
-  # Shown while the installer repository has no package.
-  placeholder = pkgs.writeShellApplication {
-    name = "sketch-installer";
-    runtimeInputs = [ pkgs.foot ];
-    text = ''
-      exec foot --fullscreen sh -c '
-        echo "This image does not contain the Sketch installer."
-        echo
-        echo "For a text console, push Ctrl+Alt+F2."
-        echo "To turn off the machine, push Enter."
-        read -r _
-        systemctl poweroff
-      '
-    '';
-  };
 
   # The source of a flake and of all its inputs, so that a flake that uses it
   # can be locked without a network.
@@ -69,30 +48,10 @@ in
   imports = [
     "${modulesPath}/installer/cd-dvd/installation-cd-base.nix"
     (import ../nixos/kernel.nix { inherit inputs; })
+    (import ./kiosk.nix { inherit inputs; })
   ];
 
   options.sketch.installer = {
-    package = lib.mkOption {
-      type = lib.types.package;
-      default =
-        if builtins.pathExists installerFile then pkgs.callPackage installerFile { } else placeholder;
-      defaultText = lib.literalMD ''
-        `package.nix` of the sketch-installer input; a message that the
-        installer is missing when that file does not exist
-      '';
-      description = "The installer program. Its executable is `bin/sketch-installer`.";
-    };
-
-    helper = lib.mkOption {
-      type = lib.types.path;
-      default = "${cfg.package}/bin/sketch-installer-helper";
-      defaultText = lib.literalExpression ''"''${config.sketch.installer.package}/bin/sketch-installer-helper"'';
-      description = ''
-        The program that the installer runs as root, with sudo. It is the only
-        program that the user of the installer may run as root.
-      '';
-    };
-
     system = lib.mkOption {
       type = lib.types.unspecified;
       default = reference;
@@ -106,35 +65,6 @@ in
 
   config = {
     boot.supportedFilesystems.zfs = true;
-
-    users.users.installer = {
-      isNormalUser = true;
-      description = "Sketch installer";
-    };
-
-    # Only the helper, with any arguments: the helper checks them.
-    security.sudo.extraRules = [
-      {
-        users = [ "installer" ];
-        commands = [
-          {
-            command = toString cfg.helper;
-            options = [ "NOPASSWD" ];
-          }
-        ];
-      }
-    ];
-
-    services.cage = {
-      enable = true;
-      user = "installer";
-      program = lib.getExe' cfg.package "sketch-installer";
-    };
-    # Start the installer again when it stops.
-    systemd.services.cage-tty1.serviceConfig.Restart = "always";
-
-    hardware.graphics.enable = true;
-    fonts.enableDefaultPackages = true;
 
     # disko formats the disks; nixos-facter writes the hardware report
     # (facter.json) for hardware.facter.reportPath.
