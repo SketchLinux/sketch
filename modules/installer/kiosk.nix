@@ -27,6 +27,15 @@ let
     }
   );
 
+  # The installer as the kiosk starts it: a real install (unless dryRun),
+  # with the hardware rules of this flake and foot for its console.
+  kiosk = pkgs.writeShellScript "sketch-installer-kiosk" ''
+    export PATH=${lib.makeBinPath [ pkgs.foot ]}:$PATH
+    exec ${lib.getExe' cfg.package "sketch-installer"} \
+      ${lib.optionalString (!cfg.dryRun) "--erase-disks"} \
+      --hardware-rules ${inputs.self}/hardware
+  '';
+
   # Shown while the installer repository has no package.
   placeholder = pkgs.writeShellApplication {
     name = "sketch-installer";
@@ -54,6 +63,16 @@ in
         when that file does not exist
       '';
       description = "The installer program. Its executable is `bin/sketch-installer`.";
+    };
+
+    dryRun = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Start the installer as a dry run, which walks every sheet and the
+        install but writes no disk and signs in nowhere. An image for
+        installing leaves this off.
+      '';
     };
 
     helper = lib.mkOption {
@@ -89,7 +108,7 @@ in
     services.cage = {
       enable = true;
       user = "installer";
-      program = lib.getExe' cfg.package "sketch-installer";
+      program = kiosk;
     };
     # Start the installer again when it stops.
     systemd.services.cage-tty1.serviceConfig.Restart = "always";

@@ -186,6 +186,12 @@ let
       && config.hardware.cpu.amd.updateMicrocode
       && config.hardware.sensor.iio.enable
     );
+    # A report of a virtual machine: devices that are not PCI devices
+    # (monitor, keyboard, network interface) carry hwinfo's own classes,
+    # from 0x100 on, which are not PCI classes.
+    eval-hardware-qemu-vm = hardware "qemu-vm" { } (
+      config: platforms config == [ ] && chosen config "graphics" == [ ]
+    );
     eval-hardware-usb4 = hardware "laptop-usb4" { } (
       config:
       platforms config == [ "usb4" ]
@@ -339,6 +345,7 @@ in
 lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
   vm-raid10 = vm;
   vm-installer-kiosk = kiosk;
+  vm-install = import ./install.nix { inherit self pkgs; };
 }
 // lib.mapAttrs (_: c: c.check) (lib.filterAttrs (_: c: c.system == system) hardwareChecks)
 // lib.mapAttrs' (

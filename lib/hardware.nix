@@ -129,18 +129,23 @@ let
   deviceId = d: d.sysfs_bus_id or d.sysfs_id or "index ${toString d.index}";
 
   # The PCI class, subclass and programming interface, as up to 6
-  # hexadecimal digits ("0c0340" for a USB4 host).
+  # hexadecimal digits ("0c0340" for a USB4 host). hwinfo numbers its own
+  # classes of devices that are not PCI devices (monitors, keyboards,
+  # network interfaces) from 0x100 on; those have no PCI class: "".
   classOf =
     d:
     let
-      digits = id: lib.optionalString (idValue id != null) (hex 2 (idValue id));
+      byte = id: idValue (d.${id} or null) != null && idValue d.${id} >= 0 && idValue d.${id} <= 255;
+      digits = id: hex 2 (idValue d.${id});
     in
-    if idValue (d.base_class or null) == null then
+    if !byte "base_class" then
       ""
-    else if idValue (d.sub_class or null) == null then
-      digits d.base_class
+    else if !byte "sub_class" then
+      digits "base_class"
     else
-      digits d.base_class + digits d.sub_class + digits (d.pci_interface or null);
+      digits "base_class"
+      + digits "sub_class"
+      + lib.optionalString (byte "pci_interface") (digits "pci_interface");
 
   # The devicetree compatible strings of a device: its `compatible`, or the
   # part of its module alias "of:N<name>T<type>C<compatible>C<compatible>...".

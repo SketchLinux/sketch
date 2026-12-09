@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "system": "x86_64-linux",
+  "virtualisation": "kvm",
+  "hardware": {
+    "cpu": [
+      {
+        "vendor_name": "AuthenticAMD"
+      }
+    ],
+    "graphics_card": [
+      {
+        "index": 30,
+        "bus_type": { "hex": "0004", "value": 4, "name": "PCI" },
+        "base_class": { "hex": "0003", "value": 3, "name": "Display controller" },
+        "sub_class": { "hex": "0000", "value": 0, "name": "VGA compatible controller" },
+        "pci_interface": { "hex": "0000", "value": 0 },
+        "vendor": { "hex": "1af4", "value": 6900, "name": "Red Hat, Inc." },
+        "device": { "hex": "1050", "value": 4176, "name": "Virtio 1.0 GPU" },
+        "sysfs_bus_id": "0000:00:01.0",
+        "driver_modules": [ "virtio_pci" ]
+      }
+    ],
+    "monitor": [
+      {
+        "index": 41,
+        "bus_type": { "hex": "0000", "value": 0, "name": "None" },
+        "base_class": { "hex": "0100", "value": 256, "name": "Monitor" },
+        "sub_class": { "hex": "0002", "value": 2, "name": "LCD Monitor" },
+        "vendor": { "hex": "4d51", "value": 19793, "name": "QEMU" }
+      }
+    ],
+    "keyboard": [
+      {
+        "index": 42,
+        "bus_type": { "hex": "0080", "value": 128, "name": "PS/2" },
+        "base_class": { "hex": "0108", "value": 264, "name": "Keyboard" },
+        "sub_class": { "hex": "0000", "value": 0, "name": "Keyboard" },
+        "sysfs_id": "/devices/platform/i8042/serio0/input/input0"
+      }
+    ],
+    "network_interface": [
+      {
+        "index": 43,
+        "base_class": { "hex": "0107", "value": 263, "name": "Network Interface" },
+        "sub_class": { "hex": "0001", "value": 1, "name": "Ethernet" },
+        "sysfs_id": "/class/net/enp0s1"
+      }
+    ],
+    "storage_controller": [
+      {
+        "index": 44,
+        "bus_type": { "hex": "0004", "value": 4, "name": "PCI" },
+        "base_class": { "hex": "0001", "value": 1, "name": "Mass storage controller" },
+        "sub_class": { "hex": "0008", "value": 8, "name": "Non-Volatile memory controller" },
+        "pci_interface": { "hex": "0002", "value": 2 },
+        "vendor": { "hex": "1b36", "value": 6966 },
+        "device": { "hex": "0010", "value": 16 },
+        "sysfs_bus_id": "0000:00:04.0",
+        "driver_modules": [ "nvme" ]
+      }
+    ]
+  }
+}
