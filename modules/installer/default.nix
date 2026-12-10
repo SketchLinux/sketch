@@ -88,33 +88,8 @@ in
     system.nixos.label = config.system.nixos.release;
     isoImage.grubTheme = bootMenu;
     isoImage.splashImage = "${bootMenu}/splash.png";
-    isoImage.syslinuxTheme = ''
-      MENU TITLE
-      MENU RESOLUTION 800 600
-      MENU CLEAR
-      MENU VSHIFT 8
-      MENU ROWS 6
-      MENU MARGIN 14
-      MENU CMDLINEROW -4
-      MENU TIMEOUTROW -3
-      MENU TABMSGROW  -2
-      MENU HELPMSGROW -1
-      MENU HELPMSGENDROW -1
-
-      #                                FG:AARRGGBB  BG:AARRGGBB   shadow
-      MENU COLOR BORDER       30;44      #00000000    #00000000   none
-      MENU COLOR SCREEN       37;40      #FF9FE6FF    #00000000   none
-      MENU COLOR TABMSG       31;40      #FF5E8FA3    #00000000   none
-      MENU COLOR TIMEOUT      1;37;40    #FFFFB020    #00000000   none
-      MENU COLOR TIMEOUT_MSG  37;40      #FFFFB020    #00000000   none
-      MENU COLOR CMDMARK      1;36;40    #FF9FE6FF    #00000000   none
-      MENU COLOR CMDLINE      37;40      #FF9FE6FF    #00000000   none
-      MENU COLOR TITLE        1;36;44    #00000000    #00000000   none
-      MENU COLOR UNSEL        37;44      #FF5E8FA3    #00000000   none
-      MENU COLOR SEL          7;37;40    #FF9FE6FF    #FF0A141D   none
-      MENU COLOR HOTKEY       37;44      #FFFFB020    #00000000   none
-      MENU COLOR HOTSEL       7;37;40    #FFFFB020    #FF0A141D   none
-    '';
+    # The layout and colours of the syslinux menu, to go with splash.png.
+    isoImage.syslinuxTheme = bootMenu.syslinuxTheme;
 
     boot.supportedFilesystems.zfs = true;
 
