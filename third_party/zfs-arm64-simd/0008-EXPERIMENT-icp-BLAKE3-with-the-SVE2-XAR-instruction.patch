@@ -16,16 +16,16 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
  lib/libicp/Makefile.am                        |   1 +
  lib/libspl/include/sys/simd.h                 |  11 +
  module/Kbuild.in                              |   1 +
- module/icp/algs/blake3/blake3_impl.c          |  52 ++
+ module/icp/algs/blake3/blake3_impl.c          |  54 ++
  .../icp/asm-aarch64/blake3/b3_aarch64_sve2.S  | 802 ++++++++++++++++++
- 7 files changed, 890 insertions(+)
+ 7 files changed, 892 insertions(+)
  create mode 100644 module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S
 
 diff --git a/include/os/freebsd/spl/sys/simd_aarch64.h b/include/os/freebsd/spl/sys/simd_aarch64.h
-index d1fc577d1..ee783d07d 100644
+index 9470429..430f559 100644
 --- a/include/os/freebsd/spl/sys/simd_aarch64.h
 +++ b/include/os/freebsd/spl/sys/simd_aarch64.h
-@@ -121,4 +121,13 @@ zfs_sha3_available(void)
+@@ -123,4 +123,13 @@ zfs_sha3_available(void)
  	return (elf_hwcap & HWCAP_SHA3);
  }
  
@@ -40,10 +40,10 @@ index d1fc577d1..ee783d07d 100644
 +
  #endif /* _FREEBSD_SIMD_AARCH64_H */
 diff --git a/include/os/linux/kernel/linux/simd_aarch64.h b/include/os/linux/kernel/linux/simd_aarch64.h
-index a668a6973..f1df4913c 100644
+index 2a57715..1f5e9ea 100644
 --- a/include/os/linux/kernel/linux/simd_aarch64.h
 +++ b/include/os/linux/kernel/linux/simd_aarch64.h
-@@ -282,4 +282,18 @@ zfs_sha3_available(void)
+@@ -316,4 +316,18 @@ zfs_sha3_available(void)
  	return (ftr != 0);
  }
  
@@ -63,7 +63,7 @@ index a668a6973..f1df4913c 100644
 +
  #endif /* _LINUX_SIMD_AARCH64_H */
 diff --git a/lib/libicp/Makefile.am b/lib/libicp/Makefile.am
-index 6f032e994..c8cbd2702 100644
+index 6f032e9..c8cbd27 100644
 --- a/lib/libicp/Makefile.am
 +++ b/lib/libicp/Makefile.am
 @@ -46,6 +46,7 @@ nodist_libicp_la_SOURCES += \
@@ -75,10 +75,10 @@ index 6f032e994..c8cbd2702 100644
  	module/icp/asm-aarch64/modes/ghashv8-armx.S \
  	module/icp/asm-aarch64/sha2/sha256-armv8.S \
 diff --git a/lib/libspl/include/sys/simd.h b/lib/libspl/include/sys/simd.h
-index d68508e36..73c68c51b 100644
+index dc1cddf..79bb311 100644
 --- a/lib/libspl/include/sys/simd.h
 +++ b/lib/libspl/include/sys/simd.h
-@@ -546,6 +546,7 @@ zfs_sha256_available(void)
+@@ -551,6 +551,7 @@ zfs_sha256_available(void)
  #define	HWCAP_AES		0x00000008
  #define	HWCAP_PMULL		0x00000010
  #define	HWCAP_SHA3		0x00020000
@@ -86,7 +86,7 @@ index d68508e36..73c68c51b 100644
  #define	HWCAP_SHA2		0x00000040
  #define	HWCAP_SHA512		0x00200000
  
-@@ -609,6 +610,16 @@ zfs_sha3_available(void)
+@@ -614,6 +615,16 @@ zfs_sha3_available(void)
  	return (hwcap & HWCAP_SHA3);
  }
  
@@ -104,7 +104,7 @@ index d68508e36..73c68c51b 100644
  
  #define	kfpu_allowed()		0
 diff --git a/module/Kbuild.in b/module/Kbuild.in
-index db289deba..2a27dbc85 100644
+index f7861ae..b8842da 100644
 --- a/module/Kbuild.in
 +++ b/module/Kbuild.in
 @@ -168,6 +168,7 @@ ICP_OBJS_ARM64 := \
@@ -116,10 +116,10 @@ index db289deba..2a27dbc85 100644
  	asm-aarch64/modes/ghashv8-armx.o \
  	asm-aarch64/sha2/sha256-armv8.o \
 diff --git a/module/icp/algs/blake3/blake3_impl.c b/module/icp/algs/blake3/blake3_impl.c
-index 50c2df0d5..e44b0bab0 100644
+index 74871e1..b759444 100644
 --- a/module/icp/algs/blake3/blake3_impl.c
 +++ b/module/icp/algs/blake3/blake3_impl.c
-@@ -163,6 +163,55 @@ const blake3_ops_t blake3_sse41_impl = {
+@@ -175,6 +175,57 @@ const blake3_ops_t blake3_sse41_impl = {
  };
  #endif
  
@@ -139,7 +139,9 @@ index 50c2df0d5..e44b0bab0 100644
 +    boolean_t increment_counter, uint8_t flags, uint8_t flags_start,
 +    uint8_t flags_end, uint8_t *out)
 +{
-+	kfpu_begin();
++	kfpu_ctx_t kctx;
++
++	kfpu_begin(&kctx);
 +	while (num_inputs >= 4) {
 +		zfs_blake3_hash4_sve2(inputs, blocks, key, counter,
 +		    increment_counter, flags, flags_start, flags_end, out);
@@ -154,7 +156,7 @@ index 50c2df0d5..e44b0bab0 100644
 +		    counter, increment_counter, flags, flags_start, flags_end,
 +		    out);
 +	}
-+	kfpu_end();
++	kfpu_end(&kctx);
 +}
 +
 +static boolean_t blake3_is_sve2_supported(void)
@@ -175,7 +177,7 @@ index 50c2df0d5..e44b0bab0 100644
  #if defined(__x86_64) && defined(HAVE_SSE4_1) && defined(HAVE_AVX2)
  extern void ASMABI zfs_blake3_hash_many_avx2(const uint8_t * const *inputs,
      size_t num_inputs, size_t blocks, const uint32_t key[8],
-@@ -268,6 +317,9 @@ static const blake3_ops_t *const blake3_impls[] = {
+@@ -288,6 +339,9 @@ static const blake3_ops_t *const blake3_impls[] = {
  	(defined(__PPC64__) && defined(__LITTLE_ENDIAN__))
  	&blake3_sse41_impl,
  #endif
@@ -187,7 +189,7 @@ index 50c2df0d5..e44b0bab0 100644
  #endif
 diff --git a/module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S b/module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S
 new file mode 100644
-index 000000000..2e7de8ffe
+index 0000000..2e7de8f
 --- /dev/null
 +++ b/module/icp/asm-aarch64/blake3/b3_aarch64_sve2.S
 @@ -0,0 +1,802 @@
@@ -993,3 +995,6 @@ index 000000000..2e7de8ffe
 +#endif
 +
 +#endif
+-- 
+2.56.0
+

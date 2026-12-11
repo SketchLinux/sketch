@@ -66,15 +66,15 @@ Closes #12171
  lib/libicp/Makefile.am                      |   2 +
  module/Kbuild.in                            |   2 +
  module/icp/algs/modes/gcm.c                 |   9 ++
- module/icp/algs/modes/gcm_pmull.c           |  98 ++++++++++++++
+ module/icp/algs/modes/gcm_pmull.c           |  99 ++++++++++++++
  module/icp/asm-aarch64/modes/ghashv8-armx.S | 136 ++++++++++++++++++++
  module/icp/include/modes/gcm_impl.h         |   3 +
- 6 files changed, 250 insertions(+)
+ 6 files changed, 251 insertions(+)
  create mode 100644 module/icp/algs/modes/gcm_pmull.c
  create mode 100644 module/icp/asm-aarch64/modes/ghashv8-armx.S
 
 diff --git a/lib/libicp/Makefile.am b/lib/libicp/Makefile.am
-index fbc4c6655..69a5f9853 100644
+index fbc4c66..69a5f98 100644
 --- a/lib/libicp/Makefile.am
 +++ b/lib/libicp/Makefile.am
 @@ -22,6 +22,7 @@ nodist_libicp_la_SOURCES = \
@@ -94,7 +94,7 @@ index fbc4c6655..69a5f9853 100644
  	module/icp/asm-aarch64/sha2/sha512-armv8.S
  endif
 diff --git a/module/Kbuild.in b/module/Kbuild.in
-index fd2828478..0317d41f9 100644
+index e03f0ef..512cd87 100644
 --- a/module/Kbuild.in
 +++ b/module/Kbuild.in
 @@ -164,9 +164,11 @@ ICP_OBJS_ARM := \
@@ -110,7 +110,7 @@ index fd2828478..0317d41f9 100644
  	asm-aarch64/sha2/sha512-armv8.o
  
 diff --git a/module/icp/algs/modes/gcm.c b/module/icp/algs/modes/gcm.c
-index ab2c5a49f..4bd7ebc45 100644
+index cd52826..7177dcd 100644
 --- a/module/icp/algs/modes/gcm.c
 +++ b/module/icp/algs/modes/gcm.c
 @@ -717,6 +717,9 @@ static const gcm_impl_ops_t *gcm_all_impl[] = {
@@ -138,10 +138,10 @@ index ab2c5a49f..4bd7ebc45 100644
  		memcpy(&gcm_fastest_impl, &gcm_generic_impl,
 diff --git a/module/icp/algs/modes/gcm_pmull.c b/module/icp/algs/modes/gcm_pmull.c
 new file mode 100644
-index 000000000..c3aa35ad8
+index 0000000..2c9b9b8
 --- /dev/null
 +++ b/module/icp/algs/modes/gcm_pmull.c
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,99 @@
 +// SPDX-License-Identifier: CDDL-1.0
 +/*
 + * CDDL HEADER START
@@ -209,6 +209,7 @@ index 000000000..c3aa35ad8
 +gcm_pmull_mul(uint64_t *x_in, uint64_t *y, uint64_t *res)
 +{
 +	uint64_t Htable[GCM_V8_HTABLE_SIZE];
++	kfpu_ctx_t kctx;
 +	uint64_t hi = ntohll(y[0]);
 +	uint64_t lo = ntohll(y[1]);
 +	uint64_t carry = hi >> 63;
@@ -222,9 +223,9 @@ index 000000000..c3aa35ad8
 +	res[0] = x_in[0];
 +	res[1] = x_in[1];
 +
-+	kfpu_begin();
++	kfpu_begin(&kctx);
 +	gcm_gmult_v8(res, Htable);
-+	kfpu_end();
++	kfpu_end(&kctx);
 +}
 +
 +static boolean_t
@@ -242,7 +243,7 @@ index 000000000..c3aa35ad8
 +#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL) */
 diff --git a/module/icp/asm-aarch64/modes/ghashv8-armx.S b/module/icp/asm-aarch64/modes/ghashv8-armx.S
 new file mode 100644
-index 000000000..445855292
+index 0000000..4458552
 --- /dev/null
 +++ b/module/icp/asm-aarch64/modes/ghashv8-armx.S
 @@ -0,0 +1,136 @@
@@ -383,7 +384,7 @@ index 000000000..445855292
 +
 +#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_PMULL) */
 diff --git a/module/icp/include/modes/gcm_impl.h b/module/icp/include/modes/gcm_impl.h
-index 238a4e27f..2604d96ef 100644
+index 238a4e2..2604d96 100644
 --- a/module/icp/include/modes/gcm_impl.h
 +++ b/module/icp/include/modes/gcm_impl.h
 @@ -58,6 +58,9 @@ extern const gcm_impl_ops_t gcm_generic_impl;
@@ -396,3 +397,6 @@ index 238a4e27f..2604d96ef 100644
  
  /*
   * Initializes fastest implementation
+-- 
+2.56.0
+

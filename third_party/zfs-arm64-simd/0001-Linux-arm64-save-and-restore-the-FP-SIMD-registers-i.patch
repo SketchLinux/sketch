@@ -10,30 +10,35 @@ Save and restore the registers in the module, as on x86.
 
 Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
 ---
- include/os/linux/kernel/linux/simd_aarch64.h | 152 ++++++++++++++++++-
+ include/os/linux/kernel/linux/simd_aarch64.h | 159 ++++++++++++++++++-
  module/Kbuild.in                             |   3 +-
- module/zcommon/zfs_kfpu_aarch64.S            | 128 ++++++++++++++++
- 3 files changed, 276 insertions(+), 7 deletions(-)
+ module/zcommon/zfs_kfpu_aarch64.S            | 128 +++++++++++++++
+ 3 files changed, 281 insertions(+), 9 deletions(-)
  create mode 100644 module/zcommon/zfs_kfpu_aarch64.S
 
 diff --git a/include/os/linux/kernel/linux/simd_aarch64.h b/include/os/linux/kernel/linux/simd_aarch64.h
-index 394ba129d..2b74e92fa 100644
+index 5a902cc..8c03019 100644
 --- a/include/os/linux/kernel/linux/simd_aarch64.h
 +++ b/include/os/linux/kernel/linux/simd_aarch64.h
-@@ -62,23 +62,163 @@
+@@ -66,6 +66,14 @@
  #define	ID_AA64PFR0_EL1		sys_reg(3, 0, 0, 1, 0)
  #define	ID_AA64ISAR0_EL1	sys_reg(3, 0, 0, 6, 0)
  
-+#define	get_ftr(id) {				\
++/* BEGIN CSTYLED */
++#define	get_ftr(id) ({				\
 +	unsigned long __val;			\
 +	asm("mrs %0, "#id : "=r" (__val));	\
 +	__val;					\
-+}
++})
++/* END CSTYLED */
 +
- #if (defined(HAVE_KERNEL_NEON) && defined(CONFIG_KERNEL_MODE_NEON))
- #define	kfpu_allowed()		1
- #define	kfpu_begin()		kernel_neon_begin()
- #define	kfpu_end()		kernel_neon_end()
+ #if defined(HAVE_KERNEL_NEON_STATE)
+ /*
+  * Since Linux 7.0 the caller provides the buffer that holds the kernel mode
+@@ -90,21 +98,156 @@ typedef struct kfpu_ctx {
+ #define	kfpu_begin(ctx)		((void) (ctx), kernel_neon_begin())
+ #define	kfpu_end(ctx)		((void) (ctx), kernel_neon_end())
+ #endif
 +#define	kfpu_init()		(0)
 +#define	kfpu_fini()		do {} while (0)
 +
@@ -62,7 +67,8 @@ index 394ba129d..2b74e92fa 100644
 + * kernel code can find that mode active. Leaving and entering it is not
 + * implemented here, so kfpu_allowed() is false when SME is enabled.
 + *
-+ * A region must not contain another region.
++ * A region must not contain another region. The kfpu_ctx_t of the caller
++ * is not used: the state is in the per-CPU buffer.
 + */
 +#include <linux/irqflags.h>
 +#include <linux/preempt.h>
@@ -139,11 +145,12 @@ index 394ba129d..2b74e92fa 100644
 +}
 +
 +static inline void
-+kfpu_begin(void)
++kfpu_begin(kfpu_ctx_t *ctx)
 +{
 +	unsigned long irqflags;
 +	kfpu_state_t *ks;
 +
++	(void) ctx;
 +	preempt_disable();
 +	local_irq_save(irqflags);
 +
@@ -158,11 +165,12 @@ index 394ba129d..2b74e92fa 100644
 +}
 +
 +static inline void
-+kfpu_end(void)
++kfpu_end(kfpu_ctx_t *ctx)
 +{
 +	kfpu_state_t *ks = (kfpu_state_t *)zfs_kfpu_fpregs[smp_processor_id()];
 +	unsigned long irqflags = ks->ks_irqflags;
 +
++	(void) ctx;
 +	if (ks->ks_sve)
 +		zfs_kfpu_sve_restore(ks->ks_regs, ks->ks_fpsr);
 +	else
@@ -175,23 +183,25 @@ index 394ba129d..2b74e92fa 100644
  #else
 +
  #define	kfpu_allowed()		0
- #define	kfpu_begin()		do {} while (0)
- #define	kfpu_end()		do {} while (0)
+ #define	kfpu_begin(ctx)		((void) (ctx))
+ #define	kfpu_end(ctx)		((void) (ctx))
 -#endif
  #define	kfpu_init()		(0)
  #define	kfpu_fini()		do {} while (0)
  
--#define	get_ftr(id) {				\
+-/* BEGIN CSTYLED */
+-#define	get_ftr(id) ({				\
 -	unsigned long __val;			\
 -	asm("mrs %0, "#id : "=r" (__val));	\
 -	__val;					\
--}
+-})
+-/* END CSTYLED */
 +#endif
  
  /*
   * Check if NEON is available
 diff --git a/module/Kbuild.in b/module/Kbuild.in
-index cf31a8602..a16dcb732 100644
+index af448e2..f6d1b3b 100644
 --- a/module/Kbuild.in
 +++ b/module/Kbuild.in
 @@ -257,7 +257,8 @@ ZCOMMON_OBJS_X86 := \
@@ -206,7 +216,7 @@ index cf31a8602..a16dcb732 100644
  zfs-$(CONFIG_X86)   += $(addprefix zcommon/,$(ZCOMMON_OBJS_X86))
 diff --git a/module/zcommon/zfs_kfpu_aarch64.S b/module/zcommon/zfs_kfpu_aarch64.S
 new file mode 100644
-index 000000000..dcd5f108e
+index 0000000..dcd5f10
 --- /dev/null
 +++ b/module/zcommon/zfs_kfpu_aarch64.S
 @@ -0,0 +1,128 @@
@@ -338,3 +348,6 @@ index 000000000..dcd5f108e
 +kfpu_endfunc zfs_kfpu_sve_vl
 +
 +#endif
+-- 
+2.56.0
+

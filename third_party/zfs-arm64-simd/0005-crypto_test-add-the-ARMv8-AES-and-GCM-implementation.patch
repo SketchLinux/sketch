@@ -9,7 +9,7 @@ Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
  1 file changed, 4 insertions(+)
 
 diff --git a/tests/zfs-tests/cmd/crypto_test.c b/tests/zfs-tests/cmd/crypto_test.c
-index c8d8622c7..903d2e589 100644
+index c8d8622..903d2e5 100644
 --- a/tests/zfs-tests/cmd/crypto_test.c
 +++ b/tests/zfs-tests/cmd/crypto_test.c
 @@ -518,6 +518,7 @@ static const char *aes_impl[] = {
@@ -30,3 +30,6 @@ index c8d8622c7..903d2e589 100644
  };
  
  /* signature of function to call after setting implementation params */
+-- 
+2.56.0
+

@@ -20,7 +20,6 @@ Authors:
 |---|---|---|
 | 0001, 0005-0008 | Schrodinger ZHU Yifan | written for Sketch Linux |
 | 0002-0004 | MorganaFuture | openzfs/zfs#18743 (under review upstream) |
-| 0009 | Walter McKelvie | OpenZFS commit b7cddd96f |
 
 The CDDL-1.0 text: https://opensource.org/license/cddl-1-0
 The Apache-2.0 text: ../../LICENSE-APACHE

@@ -49,15 +49,15 @@ Closes #12171
  lib/libicp/Makefile.am                  |   2 +
  module/Kbuild.in                        |   2 +
  module/icp/algs/aes/aes_impl.c          |  11 +
- module/icp/algs/aes/aes_impl_armv8.c    | 129 ++++++++
+ module/icp/algs/aes/aes_impl_armv8.c    | 135 +++++++++
  module/icp/asm-aarch64/aes/aesv8-armx.S | 372 ++++++++++++++++++++++++
  module/icp/include/aes/aes_impl.h       |   3 +
- 6 files changed, 519 insertions(+)
+ 6 files changed, 525 insertions(+)
  create mode 100644 module/icp/algs/aes/aes_impl_armv8.c
  create mode 100644 module/icp/asm-aarch64/aes/aesv8-armx.S
 
 diff --git a/lib/libicp/Makefile.am b/lib/libicp/Makefile.am
-index 10c791ba2..fbc4c6655 100644
+index 10c791b..fbc4c66 100644
 --- a/lib/libicp/Makefile.am
 +++ b/lib/libicp/Makefile.am
 @@ -10,6 +10,7 @@ nodist_libicp_la_SOURCES = \
@@ -77,7 +77,7 @@ index 10c791ba2..fbc4c6655 100644
  	module/icp/asm-aarch64/blake3/b3_aarch64_sse41.S \
  	module/icp/asm-aarch64/sha2/sha256-armv8.S \
 diff --git a/module/Kbuild.in b/module/Kbuild.in
-index a16dcb732..fd2828478 100644
+index f6d1b3b..e03f0ef 100644
 --- a/module/Kbuild.in
 +++ b/module/Kbuild.in
 @@ -163,6 +163,8 @@ ICP_OBJS_ARM := \
@@ -90,7 +90,7 @@ index a16dcb732..fd2828478 100644
  	asm-aarch64/blake3/b3_aarch64_sse41.o \
  	asm-aarch64/sha2/sha256-armv8.o \
 diff --git a/module/icp/algs/aes/aes_impl.c b/module/icp/algs/aes/aes_impl.c
-index b652c8c72..bfacdc308 100644
+index b652c8c..bfacdc3 100644
 --- a/module/icp/algs/aes/aes_impl.c
 +++ b/module/icp/algs/aes/aes_impl.c
 @@ -234,6 +234,9 @@ static const aes_impl_ops_t *aes_all_impl[] = {
@@ -120,10 +120,10 @@ index b652c8c72..bfacdc308 100644
  	    sizeof (aes_fastest_impl));
 diff --git a/module/icp/algs/aes/aes_impl_armv8.c b/module/icp/algs/aes/aes_impl_armv8.c
 new file mode 100644
-index 000000000..9d34066b2
+index 0000000..7843c91
 --- /dev/null
 +++ b/module/icp/algs/aes/aes_impl_armv8.c
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,135 @@
 +// SPDX-License-Identifier: CDDL-1.0
 +/*
 + * CDDL HEADER START
@@ -183,12 +183,14 @@ index 000000000..9d34066b2
 +static void
 +aes_armv8_generate(aes_key_t *key, const uint32_t *keyarr32, int keybits)
 +{
-+	kfpu_begin();
++	kfpu_ctx_t kctx;
++
++	kfpu_begin(&kctx);
 +	(void) aes_v8_set_encrypt_key(keyarr32, keybits,
 +	    &(key->encr_ks.ks32[0]));
 +	(void) aes_v8_set_decrypt_key(keyarr32, keybits,
 +	    &(key->decr_ks.ks32[0]));
-+	kfpu_end();
++	kfpu_end(&kctx);
 +}
 +
 +/*
@@ -209,9 +211,11 @@ index 000000000..9d34066b2
 +aes_armv8_encrypt(const uint32_t rk[], int Nr, const uint32_t pt[4],
 +    uint32_t ct[4])
 +{
-+	kfpu_begin();
++	kfpu_ctx_t kctx;
++
++	kfpu_begin(&kctx);
 +	aes_v8_encrypt(pt, ct, rk, Nr);
-+	kfpu_end();
++	kfpu_end(&kctx);
 +}
 +
 +/*
@@ -232,9 +236,11 @@ index 000000000..9d34066b2
 +aes_armv8_decrypt(const uint32_t rk[], int Nr, const uint32_t ct[4],
 +    uint32_t pt[4])
 +{
-+	kfpu_begin();
++	kfpu_ctx_t kctx;
++
++	kfpu_begin(&kctx);
 +	aes_v8_decrypt(ct, pt, rk, Nr);
-+	kfpu_end();
++	kfpu_end(&kctx);
 +}
 +
 +static boolean_t
@@ -255,7 +261,7 @@ index 000000000..9d34066b2
 +#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) */
 diff --git a/module/icp/asm-aarch64/aes/aesv8-armx.S b/module/icp/asm-aarch64/aes/aesv8-armx.S
 new file mode 100644
-index 000000000..1de5ebff5
+index 0000000..1de5ebf
 --- /dev/null
 +++ b/module/icp/asm-aarch64/aes/aesv8-armx.S
 @@ -0,0 +1,372 @@
@@ -632,7 +638,7 @@ index 000000000..1de5ebff5
 +
 +#endif /* defined(__aarch64__) && HAVE_SIMD(ARMV8_AES) */
 diff --git a/module/icp/include/aes/aes_impl.h b/module/icp/include/aes/aes_impl.h
-index 17cbbac18..a211f1ec2 100644
+index 17cbbac..a211f1e 100644
 --- a/module/icp/include/aes/aes_impl.h
 +++ b/module/icp/include/aes/aes_impl.h
 @@ -199,6 +199,9 @@ extern ASMABI void aes_decrypt_amd64(const uint32_t rk[], int Nr,
@@ -645,3 +651,6 @@ index 17cbbac18..a211f1ec2 100644
  
  /*
   * Initializes fastest implementation
+-- 
+2.56.0
+

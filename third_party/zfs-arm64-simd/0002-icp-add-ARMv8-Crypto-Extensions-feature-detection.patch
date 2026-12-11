@@ -36,7 +36,7 @@ Closes #12171
  4 files changed, 68 insertions(+)
 
 diff --git a/include/os/freebsd/spl/sys/simd_aarch64.h b/include/os/freebsd/spl/sys/simd_aarch64.h
-index 9df0f6817..086a86442 100644
+index df5b9e3..f0713b9 100644
 --- a/include/os/freebsd/spl/sys/simd_aarch64.h
 +++ b/include/os/freebsd/spl/sys/simd_aarch64.h
 @@ -39,6 +39,8 @@
@@ -48,7 +48,7 @@ index 9df0f6817..086a86442 100644
   */
  
  #ifndef _FREEBSD_SIMD_AARCH64_H
-@@ -92,4 +94,22 @@ zfs_sha512_available(void)
+@@ -94,4 +96,22 @@ zfs_sha512_available(void)
  	return (elf_hwcap & HWCAP_SHA512);
  }
  
@@ -72,10 +72,10 @@ index 9df0f6817..086a86442 100644
 +
  #endif /* _FREEBSD_SIMD_AARCH64_H */
 diff --git a/include/os/linux/kernel/linux/simd_aarch64.h b/include/os/linux/kernel/linux/simd_aarch64.h
-index 2b74e92fa..a98987886 100644
+index 8c03019..5808557 100644
 --- a/include/os/linux/kernel/linux/simd_aarch64.h
 +++ b/include/os/linux/kernel/linux/simd_aarch64.h
-@@ -47,6 +47,8 @@
+@@ -51,6 +51,8 @@
   *   zfs_neon_available()
   *   zfs_sha256_available()
   *   zfs_sha512_available()
@@ -84,8 +84,8 @@ index 2b74e92fa..a98987886 100644
   */
  
  #ifndef _LINUX_SIMD_AARCH64_H
-@@ -250,4 +252,24 @@ zfs_sha512_available(void)
- 	return (ftr & 0x2);
+@@ -284,4 +286,24 @@ zfs_sha512_available(void)
+ 	return (ftr >= 2);
  }
  
 +/*
@@ -110,11 +110,11 @@ index 2b74e92fa..a98987886 100644
 +
  #endif /* _LINUX_SIMD_AARCH64_H */
 diff --git a/lib/libspl/include/sys/simd.h b/lib/libspl/include/sys/simd.h
-index 4772a5416..1d73b1930 100644
+index 5040f9e..45cd670 100644
 --- a/lib/libspl/include/sys/simd.h
 +++ b/lib/libspl/include/sys/simd.h
-@@ -543,6 +543,8 @@ zfs_sha256_available(void)
- #define	kfpu_end()		do {} while (0)
+@@ -548,6 +548,8 @@ zfs_sha256_available(void)
+ #define	kfpu_end(ctx)		((void) (ctx))
  
  #define	HWCAP_FP		0x00000001
 +#define	HWCAP_AES		0x00000008
@@ -122,7 +122,7 @@ index 4772a5416..1d73b1930 100644
  #define	HWCAP_SHA2		0x00000040
  #define	HWCAP_SHA512		0x00200000
  
-@@ -576,6 +578,26 @@ zfs_sha512_available(void)
+@@ -581,6 +583,26 @@ zfs_sha512_available(void)
  	return (hwcap & HWCAP_SHA512);
  }
  
@@ -150,10 +150,10 @@ index 4772a5416..1d73b1930 100644
  
  #define	kfpu_allowed()		0
 diff --git a/module/zcommon/simd_stat.c b/module/zcommon/simd_stat.c
-index 007ae9e4f..36f37e87a 100644
+index 8c6bcb1..6f65745 100644
 --- a/module/zcommon/simd_stat.c
 +++ b/module/zcommon/simd_stat.c
-@@ -153,6 +153,10 @@ simd_stat_kstat_data(char *buf, size_t size, void *data)
+@@ -158,6 +158,10 @@ simd_stat_kstat_data(char *buf, size_t size, void *data)
  		 */
  		off += SIMD_STAT_PRINT(simd_stat_kstat_payload,
  		    "sha512", zfs_sha512_available());
@@ -164,3 +164,6 @@ index 007ae9e4f..36f37e87a 100644
  #endif /* __aarch64__ */
  #endif /* __arm__ */
  		/* We want to short-circuit this on unsupported platforms. */
+-- 
+2.56.0
+
