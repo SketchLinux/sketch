@@ -260,6 +260,8 @@ options above and for example hardware reports (`checks/reports`), makes sure wr
 evaluates the installer image, and on x86_64 installs a RAID 10 of four disks in a VM
 with disko, boots it, and checks the pool, the ESP copies, sshd, and that the
 root is rolled back while `/persist` is kept.
+On aarch64 a VM writes an encrypted pool with the ARM code of the ZFS patches
+and reads it with the generic code, and the reverse.
 
 ## Without mkSystem
 

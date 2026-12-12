@@ -400,6 +400,9 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
   vm-install = import ./install.nix { inherit self pkgs; };
   inherit icon-theme;
 }
+// lib.optionalAttrs pkgs.stdenv.hostPlatform.isAarch64 {
+  vm-zfs-arm = import ./zfs-arm.nix { inherit self pkgs; };
+}
 // lib.mapAttrs (_: c: c.check) (lib.filterAttrs (_: c: c.system == system) hardwareChecks)
 // lib.mapAttrs' (
   name: storage: lib.nameValuePair "eval-${name}" (evaluates name (toplevel storage { }))
