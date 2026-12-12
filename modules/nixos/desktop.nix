@@ -9,7 +9,8 @@
     inputs.vicinae.overlays.default
   ];
 
-  # CJK input method (fcitx5 with Chinese and Rime), Wayland frontend.
+  # CJK input method (fcitx5 with Chinese and Rime), Wayland frontend. It
+  # starts from its XDG autostart entry.
   i18n.inputMethod = {
     enable = true;
     type = "fcitx5";

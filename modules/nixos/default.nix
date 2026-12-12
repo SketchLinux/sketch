@@ -28,6 +28,7 @@
     ./ssh.nix
     ./honeypot.nix
     (import ./desktop.nix { inherit inputs; })
+    ./altype.nix
     ./fonts.nix
     (import ./users.nix { inherit inputs; })
     ./mobile.nix

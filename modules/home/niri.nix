@@ -2,7 +2,9 @@
 #
 # The bindings are all here (the DMS preset bindings are off in dms.nix), so
 # Mod+Space is the vicinae launcher. DMS starts as a systemd user service
-# (dms.nix), not from niri. A user adds bindings and startup programs in
+# (dms.nix), not from niri, and fcitx5 starts from its XDG autostart entry:
+# a second start from niri races with that one, and the loser has no D-Bus
+# name. A user adds bindings and startup programs in
 # sketch.users.<name>.home, for example
 #   programs.niri.settings.binds."Mod+B".action.spawn = "firefox";
 {
@@ -129,6 +131,54 @@ let
       slide 0
     '';
   };
+
+  # Screenshot into Satty: niri takes the picture, Satty opens it for
+  # annotation. Enter copies the result, Ctrl+S saves it to the folder of
+  # the niri screenshots.
+  screenshot = pkgs.writeShellApplication {
+    name = "sketch-screenshot";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.satty
+      pkgs.wl-clipboard
+      pkgs.xdg-user-dirs
+      config.programs.niri.package
+    ];
+    text = ''
+      case "''${1:-}" in
+        region) action=screenshot ;;
+        screen) action=screenshot-screen ;;
+        window) action=screenshot-window ;;
+        *) echo "Usage: sketch-screenshot region|screen|window" >&2; exit 2 ;;
+      esac
+
+      dir=$(mktemp --directory --tmpdir="$XDG_RUNTIME_DIR" sketch-screenshot.XXXXXX)
+      trap 'rm -rf "$dir"' EXIT
+      file="$dir/screenshot.png"
+
+      niri msg action "$action" --path "$file"
+
+      # niri writes the file after the selection. Wait for it, and stop
+      # when the selection is cancelled (no file after two minutes).
+      size=-1
+      for _ in $(seq 1200); do
+        if [[ -s "$file" ]]; then
+          now=$(stat --format=%s "$file")
+          [[ "$now" == "$size" ]] && break
+          size=$now
+        fi
+        sleep 0.1
+      done
+      [[ -s "$file" ]] || exit 0
+
+      satty --filename "$file" \
+        --output-filename "$(xdg-user-dir PICTURES)/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png" \
+        --copy-command wl-copy \
+        --actions-on-enter save-to-clipboard \
+        --actions-on-enter exit \
+        --early-exit save
+    '';
+  };
 in
 {
   programs.niri.package = pkgs.niri-unstable;
@@ -150,16 +200,6 @@ in
         layout = lib.mkDefault keyboard.layout;
         variant = lib.mkIf (keyboard.variant != "") (lib.mkDefault keyboard.variant);
       };
-
-    spawn-at-startup = [
-      {
-        command = [
-          "fcitx5"
-          "-d"
-          "-r"
-        ];
-      } # CJK input method
-    ];
 
     # XWayland via niri's built-in xwayland-satellite integration: niri spawns
     # and supervises the satellite, assigns the DISPLAY, and propagates it to
@@ -284,6 +324,12 @@ in
         "XF86AudioMute".action = spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle";
         "XF86MonBrightnessUp".action = spawn "${brightnessStepAll}/bin/brightness-step-all" "up";
         "XF86MonBrightnessDown".action = spawn "${brightnessStepAll}/bin/brightness-step-all" "down";
+
+        # Screenshot with annotation (Satty): a region, the screen, the window
+        "Print".action = spawn (lib.getExe screenshot) "region";
+        "Mod+Shift+S".action = spawn (lib.getExe screenshot) "region";
+        "Ctrl+Print".action = spawn (lib.getExe screenshot) "screen";
+        "Alt+Print".action = spawn (lib.getExe screenshot) "window";
 
         # Session
         "Mod+Shift+Slash".action = show-hotkey-overlay;

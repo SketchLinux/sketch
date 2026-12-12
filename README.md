@@ -19,7 +19,8 @@ you want to add in plain Nix.
   snapshot on every boot, and `/persist` for the state that must survive.
   zrepl snapshots of `/home` and `/persist` every 15 minutes.
 - Desktop: niri with DankMaterialShell, the DankGreeter login screen, the
-  vicinae launcher, WezTerm, fcitx5, PipeWire, and the
+  vicinae launcher, WezTerm, fcitx5, screenshots with annotation in Satty
+  (`Print`, `Ctrl+Print`, `Alt+Print`), PipeWire, and the
   [Sketch Control Panel](https://github.com/SketchLinux/sketch-control-panel).
 - Shell: fish with atuin and starship, direnv with nix-direnv.
 - On by default, and you can turn them off: the
@@ -43,6 +44,7 @@ you want to add in plain Nix.
 | `sketch.honeypot.enable` | `true` | Cowrie on port 22 |
 | `sketch.ssh.port` | `5678` | the real SSH server |
 | `sketch.u2f.enable` | `false` | security keys for login and sudo |
+| `sketch.altype.enable` | `false` | [Altype](https://github.com/Cycatz/altype): help for the text you type, in the fcitx5 candidate window |
 | `sketch.storage.usbUnlock.enable` | `false` | pool passphrase from a USB stick |
 | `sketch.storage.espSize` | `"1G"` | |
 | `sketch.keyboard.layout` | `"us"` | XKB layout: console, login screen, niri |
@@ -262,6 +264,8 @@ with disko, boots it, and checks the pool, the ESP copies, sshd, and that the
 root is rolled back while `/persist` is kept.
 On aarch64 a VM writes an encrypted pool with the ARM code of the ZFS patches
 and reads it with the generic code, and the reverse.
+A second x86_64 VM logs a user in to niri and checks that fcitx5 starts one
+time on each boot and that Altype answers.
 
 ## Without mkSystem
 

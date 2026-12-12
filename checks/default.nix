@@ -346,6 +346,95 @@ let
       machine.succeed("test -s /etc/machine-id")
     '';
   };
+  # The desktop on one disk, with a graphics device: alice is logged in to
+  # niri without the login screen. fcitx5 starts one time on each of three
+  # boots and owns its D-Bus name, and the Altype module is loaded and its
+  # daemon answers. home-manager does not run in this VM (it has no Nix
+  # daemon that works), so niri has its default configuration here;
+  # eval-desktop checks the configuration of Sketch.
+  desktop =
+    let
+      qemu-common = import "${pkgs.path}/nixos/lib/qemu-common.nix" { inherit (pkgs) lib stdenv; };
+      qemu = qemu-common.qemuBinary pkgs.qemu_test;
+      altypeConfig = pkgs.writeText "altype-config.yaml" ''
+        plugins:
+          upper:
+            title: UPPERCASE
+            pipe: "tr a-z A-Z"
+      '';
+      system = host layouts.single (
+        { config, ... }:
+        {
+          sketch.honeypot.enable = false; # its image needs the network
+          sketch.altype.enable = true;
+          services.greetd.settings.initial_session = {
+            user = "alice";
+            command = "${config.programs.niri.package}/bin/niri-session";
+          };
+          boot.initrd.secrets."/tmp/secret.key" = pkgs.writeText "secret.key" "secretsecret";
+        }
+      );
+    in
+    self.inputs.disko.lib.testLib.makeDiskoTest {
+      inherit pkgs;
+      name = "sketch-desktop";
+      inherit (system) extendModules;
+      disko-config = {
+        disko.devices = lib.recursiveUpdate (host layouts.single { }).config.disko.devices {
+          zpool.rpool.rootFsOptions.keylocation = "file:///tmp/secret.key";
+          zpool.rpool.postCreateHook = "";
+        };
+      };
+      extraInstallerConfig.networking.hostId = "8425e349";
+      extraTestScript = ''
+        machine.shutdown()
+
+        # The machine of the disko test has 1 GiB and no graphics device.
+        start_command = shlex.split("${qemu}") + [
+            "-m", "6144", "-smp", "4",
+            "-virtfs", "local,path=/nix/store,security_model=none,mount_tag=nix-store",
+            *disks(machines[0], 1),
+            "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=${pkgs.OVMF.firmware}",
+            "-drive", "if=pflash,format=raw,unit=1,readonly=on,file=${pkgs.OVMF.variables}",
+            "-vga", "none", "-device", "virtio-gpu-pci",
+        ]
+        desktop = create_machine(start_command=" ".join(start_command), name="desktop")
+
+        def alice(command):
+            return (
+                "runuser -u alice -- env XDG_RUNTIME_DIR=/run/user/$(id -u alice) "
+                + "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u alice)/bus "
+                + command
+            )
+
+        for boot in range(3):
+            desktop.start()
+            desktop.wait_until_succeeds(
+                alice("systemctl --user is-active xdg-desktop-autostart.target"), timeout=600
+            )
+            # The wrapper of nixpkgs gives the process this name.
+            fcitx5 = "pgrep -u alice -x '[.]fcitx5-wrapped'"
+            desktop.wait_until_succeeds(fcitx5, timeout=300)
+            desktop.wait_until_succeeds(alice("busctl --user status org.fcitx.Fcitx5"), timeout=120)
+            desktop.sleep(15)
+            count = desktop.succeed(fcitx5 + " -c").strip()
+            assert count == "1", f"boot {boot}: {count} fcitx5 processes"
+            desktop.succeed(alice("busctl --user status org.fcitx.Fcitx5"))
+            desktop.fail("journalctl -b _UID=$(id -u alice) | grep 'Unable to request dbus name'")
+            if boot < 2:
+                desktop.shutdown()
+
+        with subtest("Altype"):
+            desktop.succeed("journalctl -b _UID=$(id -u alice) | grep 'Loaded addon altype'")
+            desktop.succeed(alice("systemctl --user is-active altype.service"))
+            desktop.succeed("test -S /run/user/$(id -u alice)/altype.sock")
+            desktop.succeed(
+                alice("env ALTYPE_CONFIG=${altypeConfig} altype try 'hello there' -p upper")
+                + " | grep 'HELLO THERE'"
+            )
+      '';
+    };
+
   # The icon theme of DankMaterialShell (modules/home/icons.nix): Papirus is
   # chosen while no theme is chosen, and nothing else is touched.
   icon-theme =
@@ -398,6 +487,7 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
   vm-raid10 = vm;
   vm-installer-kiosk = kiosk;
   vm-install = import ./install.nix { inherit self pkgs; };
+  vm-desktop = desktop;
   inherit icon-theme;
 }
 // lib.optionalAttrs pkgs.stdenv.hostPlatform.isAarch64 {
@@ -435,6 +525,24 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
         (lib.elemAt (lib.head config.services.zrepl.settings.jobs).pruning.keep 1).grid
         == "1x1h(keep=all) | 48x1h | 52x7d"
       );
+  # niri does not start fcitx5 a second time, and the screenshot keys start
+  # the Satty script.
+  eval-desktop = option "desktop" { } (
+    config:
+    let
+      niri = config.home-manager.users.alice.programs.niri.settings;
+      command = key: lib.head niri.binds.${key}.action.spawn;
+    in
+    !lib.any (program: lib.any (lib.hasInfix "fcitx5") program.command) niri.spawn-at-startup
+    && lib.all (key: lib.hasSuffix "/bin/sketch-screenshot" (command key)) [
+      "Print"
+      "Ctrl+Print"
+      "Alt+Print"
+    ]
+  );
+  eval-altype = option "altype" { sketch.altype.enable = true; } (
+    config: config.systemd.user.services.altype.wantedBy == [ "default.target" ]
+  );
   eval-kill-switch = option "kill-switch" { sketch.vpn.killSwitch = true; } (
     config: config.networking.nftables.tables ? sketch-vpn-kill-switch
   );
