@@ -68,6 +68,7 @@ pkgs.testers.runNixOSTest {
     import shutil
     import subprocess
     import tempfile
+    import time
 
     work = tempfile.mkdtemp(prefix="sketch-install-")
     atexit.register(shutil.rmtree, work, ignore_errors=True)
@@ -97,23 +98,25 @@ pkgs.testers.runNixOSTest {
     with subtest("the installed disks boot: passphrase, then login"):
         disks = create_machine(f"${qemu} {flags}", name="installed")
         disks.start(allow_reboot=True)
+        # The installed system has no test shell: wait here, not with
+        # sleep() of the machine, which runs in the guest.
         disks.wait_for_text("(?i)passphrase", timeout=600)
         disks.screenshot("passphrase")
         disks.send_chars("test passphrase 1946\n")
-        disks.sleep(90)
+        time.sleep(90)
         disks.screenshot("after-passphrase")
         # A text console, to see what the graphical login did.
         disks.send_key("ctrl-alt-f2")
         disks.wait_for_text("(?i)login", timeout=300)
         disks.send_chars("tester\n")
-        disks.sleep(3)
+        time.sleep(3)
         disks.send_chars("test password 1946\n")
-        disks.sleep(10)
+        time.sleep(10)
         disks.send_chars("clear; systemctl --failed --no-pager; journalctl -b -p err --no-pager | tail -n 25\n")
-        disks.sleep(10)
+        time.sleep(10)
         disks.screenshot("errors")
         disks.send_chars("clear; journalctl -b -u greetd --no-pager | tail -n 40\n")
-        disks.sleep(10)
+        time.sleep(10)
         disks.screenshot("greetd")
   '';
 }
