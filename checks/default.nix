@@ -486,7 +486,6 @@ in
 lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
   vm-raid10 = vm;
   vm-installer-kiosk = kiosk;
-  vm-install = import ./install.nix { inherit self pkgs; };
   vm-desktop = desktop;
   inherit icon-theme;
 }
