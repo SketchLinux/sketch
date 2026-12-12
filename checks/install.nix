@@ -5,12 +5,13 @@
 # and runs the same steps), and the disks then boot on their own: the
 # passphrase screen asks for the pool, and the login screen comes up.
 #
-# The build sandbox has no network, so `nix build` of this check tests the
-# install from the stick alone. To test it as a user with a network does,
-# run the driver outside the sandbox:
+# The install downloads the parts of the machine that are not on the image,
+# so the test needs a network. The Nix build sandbox has none: this test is
+# not one of the checks of `nix flake check`. Run it with
 #
-#   nix build .#checks.x86_64-linux.vm-install.driver
-#   ./result/bin/nixos-test-driver
+#   nix run .#vm-install
+#
+# The screenshots go to the current directory.
 {
   self,
   pkgs,
@@ -62,11 +63,14 @@ pkgs.testers.runNixOSTest {
   enableOCR = true;
   globalTimeout = 7200;
   testScript = ''
+    import atexit
     import base64
+    import shutil
     import subprocess
     import tempfile
 
     work = tempfile.mkdtemp(prefix="sketch-install-")
+    atexit.register(shutil.rmtree, work, ignore_errors=True)
     for d in ("d0", "d1"):
         subprocess.run(["${pkgs.qemu_test}/bin/qemu-img", "create", "-q", "-f", "qcow2", f"{work}/{d}.qcow2", "40G"], check=True)
     subprocess.run(["install", "-m", "644", "${pkgs.OVMF.variables}", f"{work}/vars.fd"], check=True)
@@ -81,10 +85,13 @@ pkgs.testers.runNixOSTest {
         # A VM booted from the image does not share the host's store.
         answers = base64.b64encode(${builtins.toJSON answers}.encode()).decode()
         live.succeed(f"echo {answers} | base64 -d > /tmp/answers.json")
-        live.succeed(
+        status, _ = live.execute(
             "runuser -u installer -- ${installer}/bin/sketch-install-auto /tmp/answers.json /tmp/install.log >&2",
             timeout=5400,
         )
+        if status != 0:
+            print(live.succeed("tail -n 100 /tmp/install.log"))
+            raise Exception(f"sketch-install-auto stopped with exit code {status}")
         live.shutdown()
 
     with subtest("the installed disks boot: passphrase, then login"):

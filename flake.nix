@@ -111,6 +111,21 @@
         installer-image = self.nixosConfigurations."installer-${system}".config.system.build.isoImage;
       });
 
+      # The install test of the image (checks/install.nix). It needs a
+      # network, so it is a program and not a check.
+      apps.x86_64-linux.vm-install =
+        let
+          test = import ./checks/install.nix {
+            inherit self;
+            pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          };
+        in
+        {
+          type = "app";
+          program = "${test.driver}/bin/nixos-test-driver";
+          meta.description = "Install Sketch from the installer image in a VM, then boot the installed disks";
+        };
+
       templates.default = {
         path = ./templates/default;
         description = "A Sketch Linux host";

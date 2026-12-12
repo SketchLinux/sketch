@@ -267,6 +267,16 @@ and reads it with the generic code, and the reverse.
 A second x86_64 VM logs a user in to niri and checks that fcitx5 starts one
 time on each boot and that Altype answers.
 
+The install test of the image is not one of these checks, because the install
+needs a network and a check has none. On x86_64,
+
+```sh
+nix run .#vm-install
+```
+
+boots the installer image in a VM with two blank disks, installs a mirror on
+them, and then boots the installed disks to the login screen.
+
 ## Without mkSystem
 
 `nixosModules.default` works with `lib.nixosSystem` too; pass
