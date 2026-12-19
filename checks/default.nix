@@ -349,7 +349,10 @@ let
   # The desktop on one disk, with a graphics device: alice is logged in to
   # niri without the login screen. fcitx5 starts one time on each of three
   # boots and owns its D-Bus name, and the Altype module is loaded and its
-  # daemon answers. home-manager does not run in this VM (it has no Nix
+  # daemon answers. The panel starts a nested workspace, which runs the niri
+  # of the system and has an X11 display and the programs of the session
+  # PATH; after the stop, no process and no directory of it stay.
+  # home-manager does not run in this VM (it has no Nix
   # daemon that works), so niri has its default configuration here;
   # eval-desktop checks the configuration of Sketch.
   desktop =
@@ -432,6 +435,27 @@ let
                 alice("env ALTYPE_CONFIG=${altypeConfig} altype try 'hello there' -p upper")
                 + " | grep 'HELLO THERE'"
             )
+
+        with subtest("Nested workspace"):
+            import json
+
+            desktop.wait_until_succeeds(
+                alice("systemctl --user is-active sketch-control-panel.service"), timeout=120
+            )
+            workspace = json.loads(desktop.succeed(alice("sketchctl start --nested --json")))
+            runtime = workspace["xdg_runtime_dir"]
+            niri = desktop.succeed(f"readlink /proc/{workspace['compositor_pid']}/exe").strip()
+            assert niri.startswith("${system.config.programs.niri.package}/"), niri
+            assert workspace.get("x11_display"), workspace
+            # A program of the system profile, found with the PATH of the session.
+            desktop.succeed(
+                alice("sketchctl nested exec -- niri msg action spawn -- sh -c ")
+                + f"'command -v wezterm > {runtime}/found'"
+            )
+            desktop.wait_until_succeeds(f"grep -q /bin/wezterm {runtime}/found", timeout=30)
+            desktop.succeed(alice("sketchctl nested stop " + workspace["session_id"]))
+            desktop.succeed(f"test ! -e {runtime}")
+            desktop.fail(f"grep -lsz 'XDG_RUNTIME_DIR={runtime}' /proc/[0-9]*/environ")
       '';
     };
 
@@ -510,6 +534,18 @@ lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {
         config.console.useXkbConfig
         && config.home-manager.users.alice.programs.niri.settings.input.keyboard.xkb.layout == "de"
       );
+  # A nested workspace of the panel runs the niri of the desktop and the
+  # xwayland-satellite that agrees with it.
+  eval-panel-nested = option "panel-nested" { } (
+    config:
+    let
+      inherit (config.systemd.user.services.sketch-control-panel) environment;
+    in
+    environment.SKETCH_NIRI_BIN == "${config.programs.niri.package}/bin/niri"
+    &&
+      environment.SKETCH_XWAYLAND_SATELLITE_BIN
+      == config.home-manager.users.alice.programs.niri.settings.xwayland-satellite.path
+  );
   eval-snapshots =
     option "snapshots"
       {
